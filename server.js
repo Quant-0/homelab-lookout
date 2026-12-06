@@ -13333,10 +13333,20 @@ function parseScanRange(s) {
   return { cidr: `${base >>> 24}.${(base >> 16) & 255}.${(base >> 8) & 255}.${base & 255}/${bits}`, ips: out };
 }
 
+// This server's own IPv4 addresses. Reading the network cards needs netlink, which a hardened
+// systemd unit (RestrictAddressFamilies) may not allow: then the address it listens on, if any.
+function localIPv4s() {
+  try {
+    return Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal);
+  } catch {
+    return net.isIPv4(HOST) && !HOST.startsWith('127.') && HOST !== '0.0.0.0' ? [{ address: HOST, family: 'IPv4', internal: false }] : [];
+  }
+}
+
 // this server's own private networks, as /24s
 function defaultScanRanges() {
   const out = new Set();
-  for (const list of Object.values(os.networkInterfaces())) {
+  for (const list of [localIPv4s()]) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal) continue;
       try {
@@ -14821,7 +14831,7 @@ function securityAdminState() {
     storage: securityStorage(),
     home: securityHome(),
     consoles: config.hosts.filter((h) => h.type === 'unifi').map((h) => ({ id: h.id, name: config.devices.find((d) => d.id === h.deviceId)?.name || h.name })),
-    server: { addresses: Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address) },
+    server: { addresses: localIPv4s().map((a) => a.address) },
   };
 }
 

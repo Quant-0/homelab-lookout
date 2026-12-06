@@ -163,10 +163,18 @@
       </section>
       <section class="card" id="netsec-card">
         <div class="card-head">
-          <div class="title"><h3>Network security</h3><p class="hint">What the UniFi gateway blocks, its firewall rules and its intrusion prevention (IPS), and from where, on a world map: on the Security page, a card on Home and a wall panel. Either source is enough; with both, an event is counted once.</p></div>
+          <div class="title"><h3>Network security</h3><p class="hint">What the UniFi gateway blocks, its firewall rules and its intrusion prevention (IPS), and from where, on a world map: on the Security page, a card on Home and a wall panel. The UniFi connection you already have is enough; syslog adds more. With both, an event is counted once.</p></div>
         </div>
         <form id="netsec-form" autocomplete="off">
-          <h4>Syslog from the gateway</h4>
+          <h4>Through the UniFi connection you already have</h4>
+          <p class="hint">Nothing to set up in UniFi: Lookout reads the intrusion prevention events with the console's login from Devices, every 5 minutes.</p>
+          <label class="check"><input type="checkbox" name="apiEnabled"> Read the intrusion prevention events every 5 minutes</label>
+          <div class="form-grid two">
+            <label><span>Console</span><select name="hostId"></select></label>
+            <div class="small" id="netsec-api-state" role="status"></div>
+          </div>
+          <h4>Syslog from the gateway (optional)</h4>
+          <p class="hint">More, and at once: every event the moment it happens, firewall rules with logging on too, and your machines' names. UniFi has to be pointed here.</p>
           <label class="check"><input type="checkbox" name="syslogEnabled"> Receive syslog</label>
           <div class="form-grid two">
             <label><span>Port (UDP and TCP)</span><input name="port" type="number" min="1024" max="65535" class="num-s"></label>
@@ -174,12 +182,6 @@
           </div>
           <div class="hint" id="netsec-syslog-how"></div>
           <div class="small" id="netsec-syslog-state" role="status"></div>
-          <h4>The UniFi console</h4>
-          <label class="check"><input type="checkbox" name="apiEnabled"> Read the intrusion prevention events every 5 minutes</label>
-          <div class="form-grid two">
-            <label><span>Console</span><select name="hostId"></select></label>
-            <div class="small" id="netsec-api-state" role="status"></div>
-          </div>
           <h4>Where addresses are</h4>
           <div class="form-grid two">
             <label><span>Show on the map by</span><select name="geo"><option value="country">Country (a database of about 8 MB)</option><option value="city">City (about 130 MB, more exact)</option><option value="off">Not at all</option></select></label>
