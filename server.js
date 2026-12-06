@@ -14529,6 +14529,7 @@ function parseSecurityLine(line) {
       sig: x.UNIFIipsSignature || x.UNIFIpolicyName || name || null, sigId: Number(x.UNIFIipsSignatureId) || null,
       policy: x.UNIFIpolicyName || null, risk: x.UNIFIrisk || (Number(sev) >= 9 ? 'high' : Number(sev) >= 6 ? 'medium' : 'low'),
       session: x.UNIFIipsSessionId || null,
+      srcZone: x.UNIFIsrcZone || null, dstZone: x.UNIFIdstZone || null,
     };
   }
   // iptables: "[WAN_IN-D-2000] DESCR="Block bad" IN=eth8 OUT= … SRC=1.2.3.4 DST=… PROTO=TCP SPT=… DPT=…"
@@ -14569,8 +14570,15 @@ function openSecurityDb() {
 }
 
 // one event: where the other end is, then kept (once: the same event from syslog and the API counts once)
-// both ends your own (one VLAN to another): nothing for the map
-const internalOnly = (e) => Boolean(e.src && e.dst && isPrivateIp(e.src) && isPrivateIp(e.dst));
+// Your own networks only (one VLAN to another, or to the gateway itself, where UniFi names no
+// destination): every address known is private, or UniFi's zones say both sides are inside
+const OUTSIDE_ZONE = /external|internet|wan|vpn/i;
+const internalOnly = (e) => {
+  if (e.kind === 'ips' && e.dir === 'out' && !e.dst) return false; // one of yours reaching out: never hidden
+  const known = [e.src, e.dst].filter(Boolean);
+  if (known.length && known.every(isPrivateIp)) return true;
+  return Boolean(e.srcZone && e.dstZone && !OUTSIDE_ZONE.test(e.srcZone) && !OUTSIDE_ZONE.test(e.dstZone));
+};
 function securityRecord(e, via) {
   if (!secDb) return false;
   if (!config.security.internal && internalOnly(e)) return false;
@@ -14624,7 +14632,7 @@ function relocateSecurity() {
 // With blocks between your own networks left out: the ones kept before go, from the counts too
 function dropInternal() {
   if (!secDb || config.security.internal) return;
-  const rows = secDb.prepare('SELECT id, t, kind, src, dst, cc, city FROM events WHERE remote IS NULL AND src IS NOT NULL AND dst IS NOT NULL').all().filter(internalOnly);
+  const rows = secDb.prepare('SELECT id, t, kind, src, dst, cc, city FROM events WHERE remote IS NULL AND (src IS NOT NULL OR dst IS NOT NULL)').all().filter(internalOnly);
   if (!rows.length) return;
   const less = secDb.prepare('UPDATE hourly SET n = n - 1 WHERE hour = ? AND kind = ? AND cc = ? AND city = ?');
   const del = secDb.prepare('DELETE FROM events WHERE id = ?');
