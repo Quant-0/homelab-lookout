@@ -66,6 +66,9 @@ One row per kind of alert, with its channels and a **wait** time so short blips 
 | Linux machine (agent) | Failed or stopped services, security updates, reboot needed |
 | Check-in missed | A job didn't check in, or reported a failure |
 | Backup failed | The dashboard's own backup, a Proxmox backup job, or a VM without a recent backup |
+| Room climate | A climate sensor outside its own limits, a low battery, a sensor gone silent |
+| Network threat | One of your own machines set off an intrusion prevention signature on the UniFi gateway ([Network security](network-security.md)) |
+| Claude outage | status.claude.com reports a major outage (off by default) |
 
 Also: **send a message when it clears**, and **remind while still active** (every 1, 4, 12 or 24 hours). Several alerts at once go out as one message; at most 30 messages per channel per hour. **Active now** and **Recent notifications** show what is going on.
 

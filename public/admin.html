@@ -161,6 +161,44 @@
         <div id="agent-editor" class="agent-editor" hidden></div>
         <div id="agent-list"></div>
       </section>
+      <section class="card" id="netsec-card">
+        <div class="card-head">
+          <div class="title"><h3>Network security</h3><p class="hint">What the UniFi gateway blocks, its firewall rules and its intrusion prevention (IPS), and from where, on a world map: on the Security page, a card on Home and a wall panel. Either source is enough; with both, an event is counted once.</p></div>
+        </div>
+        <form id="netsec-form" autocomplete="off">
+          <h4>Syslog from the gateway</h4>
+          <label class="check"><input type="checkbox" name="syslogEnabled"> Receive syslog</label>
+          <div class="form-grid two">
+            <label><span>Port (UDP and TCP)</span><input name="port" type="number" min="1024" max="65535" class="num-s"></label>
+            <label><span>Only from (addresses or ranges; empty: any private address)</span><input name="allow" maxlength="600" placeholder="192.168.1.1"></label>
+          </div>
+          <div class="hint" id="netsec-syslog-how"></div>
+          <div class="small" id="netsec-syslog-state" role="status"></div>
+          <h4>The UniFi console</h4>
+          <label class="check"><input type="checkbox" name="apiEnabled"> Read the intrusion prevention events every 5 minutes</label>
+          <div class="form-grid two">
+            <label><span>Console</span><select name="hostId"></select></label>
+            <div class="small" id="netsec-api-state" role="status"></div>
+          </div>
+          <h4>Where addresses are</h4>
+          <div class="form-grid two">
+            <label><span>Show on the map by</span><select name="geo"><option value="country">Country (a database of about 8 MB)</option><option value="city">City (about 130 MB, more exact)</option><option value="off">Not at all</option></select></label>
+            <div class="small" id="netsec-geo-state" role="status"></div>
+            <label><span>Where you are, for the lines on the map (empty: where your public IP is)</span><input name="home" maxlength="40" placeholder="NO, or 59.91, 10.75"></label>
+            <div class="small muted" id="netsec-home"></div>
+          </div>
+          <h4>How long it is kept</h4>
+          <div class="form-grid two">
+            <label><span>Each event (days)</span><input name="keepEventsDays" type="number" min="1" max="90" class="num-s"></label>
+            <label><span>The counts per hour and country (days)</span><input name="keepCountsDays" type="number" min="7" max="1095" class="num-s"></label>
+          </div>
+          <div class="callout neutral" id="netsec-estimate"></div>
+          <h4>Alert</h4>
+          <label class="check"><input type="checkbox" name="insideAlert"> One of my own machines that sets off an IPS signature is a “Network threat” under Needs you</label>
+          <p class="hint">Notifications for it are switched on with the Network threat rule on the Alerts tab.</p>
+          <div class="form-actions"><button type="submit" class="primary">Save</button><a class="button" href="/security">Open the Security page</a><button type="button" id="netsec-clear">Delete what is kept</button><span class="msg" id="netsec-msg" role="status"></span></div>
+        </form>
+      </section>
       <section class="card" id="climate-card">
         <div class="card-head">
           <div class="title"><h3>Climate sensors</h3><p class="hint">Temperature, humidity and thermostats from a Philips Hue Bridge, Home Assistant, Shelly sensors or Zigbee2MQTT, on Home (Climate) and the wall display. Lookout only reads them; it never changes a setting.</p></div>

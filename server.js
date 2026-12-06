@@ -500,6 +500,7 @@ function loadConfig(raw = readJson(CONFIG_FILE, {})) {
     agents: Array.isArray(raw.agents) ? raw.agents : [], // [{ id, name, tokenHash, deviceId, guest, watch, updates, interval, createdAt }]
     metricsTokens: Array.isArray(raw.metricsTokens) ? raw.metricsTokens : [], // [{ id, name, tokenHash, allow, createdAt }]
     claude: normalizeClaude(raw.claude), // { reporters: [{ id, name, tokenHash, limits, createdAt }], adminKey, status: { enabled, alert } }
+    security: normalizeSecurity(raw.security), // { syslog: { enabled, port, allow }, api: { enabled, hostId }, geo, keepEventsDays, keepCountsDays, insideAlert }
     climate: normalizeClimate(raw.climate), // { sources: [{ id, type, name, address, …, secret, pushToken }], sensors: { key: { name, room, deviceId, hidden, min, max } }, unit }
     // keys for electricity prices outside Norway, encrypted: { entsoe, tibber, hass }
     powerKeys: Object.fromEntries(['entsoe', 'tibber', 'hass'].map((k) => [k, typeof raw.powerKeys?.[k] === 'string' && raw.powerKeys[k].startsWith('v1.') ? raw.powerKeys[k] : null])),
@@ -597,7 +598,7 @@ const CONFIG_HISTORY_DAYS = 90;
 const CONFIG_HISTORY_MAX = 500;
 const CONFIG_HISTORY_BYTES = 20e6;
 const HISTORY_LISTS = ['devices', 'hosts', 'services', 'checkins', 'maintenance', 'agents', 'metricsTokens'];
-const HISTORY_SECTIONS = ['rack', 'cables', 'layout', 'wall', 'servicesLayout', 'claude', 'climate'];
+const HISTORY_SECTIONS = ['rack', 'cables', 'layout', 'wall', 'servicesLayout', 'claude', 'climate', 'security'];
 let configHistory = { last: null, versions: [] };
 let historyAuto = null; // texts of a change made outside a request, recorded right after
 
@@ -687,7 +688,7 @@ function loadConfigHistory() {
 
 // What a part is, for people: "Device atlas", "Power settings"
 const PART_NAMES = { devices: 'Device', hosts: 'Connection', services: 'Service', checkins: 'Check-in', maintenance: 'Maintenance window', agents: 'Agent', channels: 'Alert channel', metricsTokens: 'Metrics token' };
-const SECTION_NAMES = { alerts: 'Alert rules', 'settings/dashboard': 'Dashboard settings', 'settings/power': 'Power settings', 'settings/appearance': 'Look', rack: 'Rack', cables: 'Patch cables', layout: 'Home layout', wall: 'Wall display', servicesLayout: 'Services layout', backup: 'Backup settings', claude: 'Claude settings', climate: 'Climate sensors' };
+const SECTION_NAMES = { alerts: 'Alert rules', 'settings/dashboard': 'Dashboard settings', 'settings/power': 'Power settings', 'settings/appearance': 'Look', rack: 'Rack', cables: 'Patch cables', layout: 'Home layout', wall: 'Wall display', servicesLayout: 'Services layout', backup: 'Backup settings', claude: 'Claude settings', climate: 'Climate sensors', security: 'Network security' };
 function partLabel(k, value) {
   const [list] = k.split('/');
   if (!PART_NAMES[list]) return SECTION_NAMES[k] || k;
@@ -778,6 +779,7 @@ function configReplaced() {
   schedulePolling();
   scheduleClaude();
   scheduleClimate();
+  scheduleSecurity();
 }
 
 // Undo one version: its parts as they were before it. A part changed again since is a conflict,
@@ -1438,10 +1440,10 @@ const currentCables = () => validateCables(config.cables || [], false);
 // the space between panels, the top bar and the services along the bottom. Layouts saved before
 // (one, with four sizes) are read as the default one.
 const WALL_TYPES = {
-  spot: 'Needs you (one at a time)', list: 'All problems', power: 'Power', net: 'Internet', rack: 'Rack', devices: 'Devices', claude: 'Claude', climate: 'Climate',
+  spot: 'Needs you (one at a time)', list: 'All problems', power: 'Power', net: 'Internet', rack: 'Rack', devices: 'Devices', claude: 'Claude', climate: 'Climate', security: 'Network security',
   clock: 'Clock', device: 'One device', service: 'One service', graph: 'A graph', note: 'A note',
 };
-const WALL_SINGLE = ['spot', 'list', 'power', 'net', 'rack', 'devices', 'claude', 'climate']; // at most one of each in a layout
+const WALL_SINGLE = ['spot', 'list', 'power', 'net', 'rack', 'devices', 'claude', 'climate', 'security']; // at most one of each in a layout
 const WALL_RANGES = ['24h', '7d', '30d'];
 const WALL_GAPS = ['tight', 'normal', 'roomy'];
 const MAX_WALL_LAYOUTS = 12;
@@ -1497,6 +1499,7 @@ function validateWallPanel(p, cols, used) {
   if (p.type === 'devices') opts = { devices: wallIds(o.devices, config.devices, 100) };
   if (p.type === 'claude') opts = { style: CLAUDE_WALL_STYLES.includes(o.style) ? o.style : 'number', stats: Array.isArray(o.stats) ? CLAUDE_STATS.filter((k) => o.stats.includes(k)) : ['tokens', 'limits', 'status'] };
   if (p.type === 'climate') opts = { sensors: Array.isArray(o.sensors) ? [...new Set(o.sensors.filter((k) => typeof k === 'string' && k.length <= 120))].slice(0, 60) : null, humidity: o.humidity !== false };
+  if (p.type === 'security') opts = { split: o.split !== false, top: o.top !== false };
   if (p.type === 'clock') opts = { date: o.date !== false, seconds: o.seconds === true };
   if (p.type === 'device') {
     if (!config.devices.some((d) => d.id === o.deviceId)) throw new UserError('One device: choose the device');
@@ -3236,7 +3239,7 @@ async function unifiLogin(h, password) {
     const cookies = [].concat(r.headers['set-cookie'] || []);
     const token = cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith('TOKEN='));
     if (!token) throw new UserError('UniFi login returned no session token');
-    unifiSessions.set(key, { cookie: token });
+    unifiSessions.set(key, { cookie: token, csrf: [].concat(r.headers['x-csrf-token'] || [])[0] || null });
     return token;
   }
   const error =
@@ -6826,7 +6829,7 @@ function securityHeaders(req, res) {
 
 // Larger data responses are gzipped. Only these read-only GETs: they hold no secrets or tokens
 // (so compression can't leak one, as in BREACH), and they are the ones fetched every refresh.
-const GZIP_JSON = new Set(['/api/dashboard', '/api/services', '/api/vms', '/api/history', '/api/updates', '/api/docs', '/api/energy/report']);
+const GZIP_JSON = new Set(['/api/dashboard', '/api/services', '/api/vms', '/api/history', '/api/updates', '/api/docs', '/api/energy/report', '/api/security']);
 function sendJson(res, status, obj) {
   const body = Buffer.from(JSON.stringify(obj));
   const req = res.req;
@@ -6925,9 +6928,9 @@ function csrfOk(req, session) {
 // Static files are loaded once into memory from an explicit allow-list.
 const STATIC = {};
 const PUBLIC_ASSETS = new Set(['/static/css/style.css', '/static/js/login.js', '/static/js/setup.js', '/static/js/common.js', '/static/js/look.js', '/static/favicon.svg', '/static/js/offline.js',
-  '/static/js/icons.js', '/static/fonts/inter-5.3.0.woff2', '/static/licenses/Inter-OFL.txt', '/static/licenses/Lucide-LICENSE.txt',
+  '/static/js/icons.js', '/static/fonts/inter-5.3.0.woff2', '/static/licenses/Inter-OFL.txt', '/static/licenses/Lucide-LICENSE.txt', '/static/licenses/world-atlas-LICENSE.txt',
   '/static/icons/icon-192.png', '/static/icons/icon-512.png', '/static/icons/maskable-512.png', '/static/icons/apple-touch-icon.png']);
-const DASHBOARD_ASSETS = new Set(['/static/js/vms.js', '/static/js/dashboard.js', '/static/js/wall.js', '/static/js/rack.js', '/static/js/models.js', '/static/js/services.js', '/static/js/energy.js']);
+const DASHBOARD_ASSETS = new Set(['/static/js/vms.js', '/static/js/dashboard.js', '/static/js/wall.js', '/static/js/rack.js', '/static/js/models.js', '/static/js/services.js', '/static/js/energy.js', '/static/js/claude.js', '/static/js/climate.js', '/static/js/netsec.js', '/static/js/worldmap.js']);
 function loadStatic() {
   const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
   const files = {
@@ -6941,6 +6944,9 @@ function loadStatic() {
     'updates.html': 'updates.html',
     'log.html': 'log.html',
     'energy.html': 'energy.html',
+    'security.html': 'security.html',
+    '/static/js/security.js': 'js/security.js',
+    '/static/js/worldmap.js': 'js/worldmap.js',
     'wall.html': 'wall.html',
     'status.html': 'status.html',
     'vms.html': 'vms.html',
@@ -6968,6 +6974,7 @@ function loadStatic() {
     '/static/js/wall.js': 'js/wall.js',
     '/static/js/claude.js': 'js/claude.js',
     '/static/js/climate.js': 'js/climate.js',
+    '/static/js/netsec.js': 'js/netsec.js',
     '/static/js/look.js': 'js/look.js',
     '/static/js/rack.js': 'js/rack.js',
     '/static/js/models.js': 'js/models.js',
@@ -6978,6 +6985,7 @@ function loadStatic() {
     '/static/fonts/inter-5.3.0.woff2': 'fonts/inter-5.3.0.woff2',
     '/static/licenses/Inter-OFL.txt': 'licenses/Inter-OFL.txt',
     '/static/licenses/Lucide-LICENSE.txt': 'licenses/Lucide-LICENSE.txt',
+    '/static/licenses/world-atlas-LICENSE.txt': 'licenses/world-atlas-LICENSE.txt',
   };
   for (const [key, rel] of Object.entries(files)) {
     const body = fs.readFileSync(path.join(PUBLIC_DIR, rel));
@@ -7525,6 +7533,7 @@ function forVisitors(payload) {
       guests: h.data.guests.map((g) => (g.agent ? { ...g, agent: { ...g.agent, ips: [], os: null } } : g)),
     },
   } : h));
+  if (payload.security) payload.security = { ...payload.security, inside: [], home: null }; // which of your machines, and where you are
   payload.claude = null; // how much Claude is used is the owner's own business
   return payload;
 }
@@ -7696,6 +7705,7 @@ function dashboardPayload() {
     services: s.serviceAlerts ? servicesSummary() : null,
     claude: claudeSummary(),
     climate: climateSummary(),
+    security: securitySummary('24h'),
   };
 }
 
@@ -7822,6 +7832,11 @@ async function handleApi(req, res, url, session, viewer = null) {
     return sendJson(res, 200, { ...payload, loggedIn: Boolean(session), viewer: Boolean(viewer) });
   }
 
+  if (p === '/api/security' && m === 'GET') {
+    if (!session && !viewer) return sendError(res, 401, 'Login required');
+    const range = SEC_RANGES[url.searchParams.get('range')] ? url.searchParams.get('range') : '24h';
+    return sendJson(res, 200, { summary: securitySummary(range, { detail: true }), on: securityOn(), credit: geoDbs.kind ? 'IP geolocation by DB-IP' : null, loggedIn: Boolean(session), viewer: Boolean(viewer), title: config.settings.dashboard.title });
+  }
   if (p === '/api/energy/report' && m === 'GET') {
     if (!sees) return sendError(res, 401, 'Login required');
     const period = url.searchParams.get('period') || zoned(Date.now()).month;
@@ -8218,6 +8233,28 @@ async function handleApi(req, res, url, session, viewer = null) {
       event('devices', `Agent removed: ${a.name}`);
       return sendJson(res, 200, { ok: true });
     }
+  }
+  // Network security: syslog, the UniFi API, where addresses are, how long things are kept
+  if (p === '/api/admin/security' && m === 'GET') return sendJson(res, 200, securityAdminState());
+  if (p === '/api/admin/security' && m === 'PUT') {
+    const b = await readBody(req);
+    const before = config.security;
+    config.security = validateSecurity(b);
+    saveConfig();
+    event('settings', `Network security: ${securityOn() ? [config.security.syslog.enabled && `syslog on port ${config.security.syslog.port}`, config.security.api.enabled && 'the UniFi API'].filter(Boolean).join(' and ') : 'off'}`);
+    if (before.geo !== config.security.geo) geoDbs.at = 0;
+    scheduleSecurity();
+    return sendJson(res, 200, securityAdminState());
+  }
+  if (p === '/api/admin/security/geo' && m === 'POST') {
+    if (config.security.geo === 'off') throw new UserError('Choose country or city first');
+    await geoDownload(config.security.geo);
+    return sendJson(res, 200, securityAdminState());
+  }
+  if (p === '/api/admin/security/clear' && m === 'POST') {
+    secDb?.exec('DELETE FROM events; DELETE FROM hourly; VACUUM;');
+    event('settings', 'Network security: the kept events and counts were deleted');
+    return sendJson(res, 200, securityAdminState());
   }
   // Climate sensors: the sources (Hue Bridge, Home Assistant, Shelly, MQTT) and each sensor's settings
   if (p === '/api/admin/climate' && m === 'GET') return sendJson(res, 200, climateAdminState(req));
@@ -9642,6 +9679,7 @@ async function handle(req, res) {
       if (!sees) return redirect(res, '/login?next=guide');
       return sendGuide(req, res);
     }
+    if (p === '/security') return seer ? sendPage(res, 'security.html', seer) : redirect(res, '/login?next=security');
     if (p === '/energy') {
       if (!sees) return redirect(res, '/login?next=energy');
       return sendPage(res, 'energy.html', seer);
@@ -9748,6 +9786,7 @@ const ALERT_TYPES = {
     delay: 5,
     params: { battery: { label: 'Low battery at', unit: '%', min: 5, max: 50, def: 15 }, silentH: { label: 'Silent for', unit: 'hours', min: 1, max: 72, def: 6 } },
   },
+  security: { label: 'Network threat', hint: 'One of your own machines triggered an intrusion prevention (IPS) signature on the UniFi gateway: it reached out to something known to be bad. From network security in Admin.', delay: 0, params: { minutes: { label: 'Show for', unit: 'minutes', min: 10, max: 1440, def: 60 } } },
   claude: { label: 'Claude outage', hint: 'status.claude.com reports a major outage (with the status page switched on in Admin → Dashboard → Claude).', delay: 0, off: true },
   backup: {
     label: 'Backup failed',
@@ -10728,6 +10767,14 @@ function alertConditions(all = false) {
     }
     if (x.battery !== null && x.battery <= cl.battery) add('climate', `${x.key}:battery`, 'warning', `${who}: battery ${x.battery} %`, 'Change or charge the battery', null, false, x.deviceId);
   }
+  // Network security: one of your own machines that set off an IPS signature lately
+  if (config.security.insideAlert && secDb) {
+    const since = Date.now() - rules.security.minutes * 60e3;
+    for (const r of secDb.prepare("SELECT client, src, mac, sig, risk, remote, cc, max(t) t, count(*) n FROM events WHERE kind = 'ips' AND dir = 'out' AND t >= ? GROUP BY coalesce(mac, src), sig LIMIT 20").all(since)) {
+      const who = r.client || r.src || 'A machine';
+      add('security', `${r.mac || r.src}:${crypto.createHash('sha1').update(String(r.sig)).digest('hex').slice(0, 10)}`, r.risk === 'high' ? 'critical' : 'warning', `${who}: ${r.sig || 'an IPS signature'}`, `${r.n > 1 ? `${r.n} times, last` : 'At'} ${osloText(r.t)}, to ${r.remote || 'an outside address'}${r.cc ? ` (${r.cc})` : ''}`, null, false);
+    }
+  }
   // Claude's status page: a major outage there (only while the page answers; Admin → Dashboard → Claude)
   const cs = claudeData.status;
   if (config.claude.status.enabled && config.claude.status.alert && !cs?.error && ['major', 'critical'].includes(cs?.indicator)) {
@@ -11615,6 +11662,7 @@ async function restoreBundle(bundle, { admin = false, server = false } = {}) {
     metricsTokens: [],
     claude: normalizeClaude({ ...c.claude, adminKey: null }),
     climate: { sources: [], sensors: {}, unit: 'C' },
+    security: normalizeSecurity(c.security), // its console is checked when it is read
   };
   // check-ins and windows are checked like in Admin, after the devices and services they name
   for (const x of arr(c.checkins)) {
@@ -14025,6 +14073,758 @@ function metricsSetup(t, token, req) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Network security (the Security page, a card on Home, a wall panel): what the UniFi gateway
+// blocks — its firewall rules and its intrusion prevention (IPS) — and from where, on a world map.
+// Two sources, either or both:
+//   syslog  UniFi sends its security events here (Settings → CyberSecure → Traffic Logging →
+//           SIEM server, this server's address and port). CEF lines ("Threat Detected and
+//           Blocked"), and the older iptables lines ([WAN_IN-D-2000] … SRC= DST=). Firewall rules
+//           need Logging switched on to be sent.
+//   api     the UniFi connection already in Devices: the IPS events (stat/ips/event, or the v2
+//           system log on Network 10 and newer, where that is gone), read every 5 minutes.
+// Where an address is, from DB-IP's free database (CC BY 4.0, "IP data by DB-IP"): by country, or
+// by city if chosen. UniFi often says the country itself (UNIFIsrcRegion). Kept in security.db:
+// each event for some days, counts per hour, country and city for longer — both chosen in Admin.
+// One of your own machines that triggers an IPS signature is an alert ("Network threat").
+
+const SECURITY_DB = path.join(DATA_DIR, 'security.db');
+const GEO_DIR = path.join(DATA_DIR, 'geo');
+const DEFAULT_SECURITY = { syslog: { enabled: false, port: 5514, allow: [] }, api: { enabled: false, hostId: null }, geo: 'country', home: '', keepEventsDays: 7, keepCountsDays: 365, insideAlert: true };
+// where you are on the map, set by hand: a country code (NO) or a latitude and longitude (59.91, 10.75)
+const SEC_HOME = /^(?:[A-Z]{2}|-?\d{1,2}(?:\.\d+)?,\s*-?\d{1,3}(?:\.\d+)?)$/;
+const SEC_GEO = ['off', 'country', 'city'];
+// DB-IP itself first (the newest, monthly; .mmdb.gz), then the same data as an npm package (a .tgz
+// with the .mmdb files, from a mirror that may be some months behind). DB-IP's own address is
+// blocked by some DNS filters; the package is not.
+const GEO_DBIP = process.env.GEO_DBIP_BASE || 'https://download.db-ip.com/free';
+const GEO_NPM = process.env.GEO_NPM_REGISTRY || 'https://registry.npmjs.org';
+const GEO_PACKAGES = { country: { pkg: '@ip-location-db/dbip-country-mmdb', files: { 'dbip-country.mmdb': '' } }, city: { pkg: '@ip-location-db/dbip-city-mmdb', files: { 'dbip-city-ipv4.mmdb': '-ipv4', 'dbip-city-ipv6.mmdb': '-ipv6' } } };
+
+function normalizeSecurity(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const n = (v, lo, hi, def) => (Number.isInteger(v) && v >= lo && v <= hi ? v : def);
+  return {
+    syslog: { enabled: r.syslog?.enabled === true, port: n(r.syslog?.port, 1024, 65535, 5514), allow: Array.isArray(r.syslog?.allow) ? r.syslog.allow.filter((x) => typeof x === 'string' && x.length <= 50).slice(0, 20) : [] },
+    api: { enabled: r.api?.enabled === true, hostId: UUID.test(r.api?.hostId || '') ? r.api.hostId : null },
+    geo: SEC_GEO.includes(r.geo) ? r.geo : 'country',
+    home: typeof r.home === 'string' && SEC_HOME.test(r.home.trim()) ? r.home.trim() : '',
+    keepEventsDays: n(r.keepEventsDays, 1, 90, 7),
+    keepCountsDays: n(r.keepCountsDays, 7, 1095, 365),
+    insideAlert: r.insideAlert !== false,
+  };
+}
+
+function validateSecurity(b) {
+  const out = normalizeSecurity({ ...b, syslog: { ...b.syslog, port: Number(b.syslog?.port) }, keepEventsDays: Number(b.keepEventsDays), keepCountsDays: Number(b.keepCountsDays) });
+  if (b.syslog?.port !== undefined && out.syslog.port !== Number(b.syslog.port)) throw new UserError('Syslog port: 1024–65535');
+  if (Number(b.keepEventsDays) !== out.keepEventsDays) throw new UserError('Keep each event: 1–90 days');
+  if (Number(b.keepCountsDays) !== out.keepCountsDays) throw new UserError('Keep the counts: 7–1095 days');
+  if (out.keepCountsDays < out.keepEventsDays) throw new UserError('The counts are kept at least as long as the events');
+  const home = String(b.home ?? '').trim().toUpperCase();
+  if (home && !SEC_HOME.test(home)) throw new UserError('Where you are: a country code like NO, or a latitude and longitude like 59.91, 10.75');
+  if (home.includes(',')) {
+    const [la, lo] = home.split(',').map(Number);
+    if (Math.abs(la) > 90 || Math.abs(lo) > 180) throw new UserError('Where you are: latitude −90 to 90, longitude −180 to 180');
+  }
+  out.home = home;
+  const allow = Array.isArray(b.syslog?.allow) ? b.syslog.allow : String(b.syslog?.allow || '').split(/[\s,]+/);
+  out.syslog.allow = allow.map((x) => String(x).trim()).filter(Boolean).map((x) => {
+    if (!net.isIP(x) && !(/^[0-9.]+\/\d{1,2}$/.test(x) && net.isIPv4(x.split('/')[0]))) throw new UserError(`${x.slice(0, 40)}: an address like 192.168.1.1 or a range like 192.168.1.0/24`);
+    return x;
+  }).slice(0, 20);
+  if (out.api.enabled && !config.hosts.some((h) => h.id === out.api.hostId && h.type === 'unifi')) throw new UserError('Choose the UniFi console to read from');
+  return out;
+}
+
+// --- MaxMind DB (.mmdb) reader: what DB-IP's files are; read from disk as needed, not all in memory ---
+class Mmdb {
+  constructor(file) {
+    this.fd = fs.openSync(file, 'r');
+    this.size = fs.fstatSync(this.fd).size;
+    const tail = this.read(Math.max(0, this.size - 128 * 1024), Math.min(this.size, 128 * 1024));
+    const marker = Buffer.from([0xab, 0xcd, 0xef, ...Buffer.from('MaxMind.com')]);
+    const at = tail.lastIndexOf(marker);
+    if (at < 0) throw new Error('not an mmdb file');
+    this.meta = this.decode(tail, at + marker.length)[0];
+    this.nodes = this.meta.node_count;
+    this.recordSize = this.meta.record_size;
+    this.nodeBytes = (this.recordSize * 2) / 8;
+    this.dataStart = this.nodes * this.nodeBytes + 16;
+    this.ipv4Start = 0;
+    if (this.meta.ip_version === 6) {
+      let node = 0;
+      for (let i = 0; i < 96 && node < this.nodes; i++) node = this.record(node, 0);
+      this.ipv4Start = node;
+    }
+  }
+  read(off, len) {
+    const b = Buffer.alloc(len);
+    fs.readSync(this.fd, b, 0, len, off);
+    return b;
+  }
+  record(node, bit) {
+    const b = this.read(node * this.nodeBytes, this.nodeBytes);
+    if (this.recordSize === 24) return bit ? b.readUIntBE(3, 3) : b.readUIntBE(0, 3);
+    if (this.recordSize === 28) return bit ? ((b[3] & 0x0f) << 24) | b.readUIntBE(4, 3) : ((b[3] & 0xf0) << 20) | b.readUIntBE(0, 3);
+    return bit ? b.readUInt32BE(4) : b.readUInt32BE(0);
+  }
+  close() {
+    fs.closeSync(this.fd);
+  }
+  // the record for an address, or null
+  lookup(ip) {
+    const v4 = net.isIPv4(ip);
+    let bytes;
+    if (v4) bytes = ip.split('.').map(Number);
+    else {
+      const full = ip.includes('::') ? (() => { const [a, b] = ip.split('::'); const l = a ? a.split(':') : []; const r = b ? b.split(':') : []; return [...l, ...Array(8 - l.length - r.length).fill('0'), ...r]; })() : ip.split(':');
+      bytes = full.flatMap((g) => { const n = parseInt(g || '0', 16); return [n >> 8, n & 255]; });
+    }
+    if (!v4 && this.meta.ip_version === 4) return null;
+    let node = v4 ? this.ipv4Start : 0;
+    for (let i = 0; i < bytes.length * 8 && node < this.nodes; i++) node = this.record(node, (bytes[i >> 3] >> (7 - (i & 7))) & 1);
+    if (node <= this.nodes) return null;
+    const off = node - this.nodes - 16;
+    const chunk = this.read(this.dataStart + off, Math.min(4096, this.size - this.dataStart - off));
+    return this.decode(chunk, 0, this.dataStart + off)[0];
+  }
+  // one value from the data section (pointers read further from the file)
+  decode(buf, i, base = 0) {
+    const ctrl = buf[i++];
+    let type = ctrl >> 5;
+    if (type === 1) { // pointer
+      const ss = (ctrl >> 3) & 3;
+      const v = ctrl & 7;
+      let p;
+      if (ss === 0) p = (v << 8) | buf[i];
+      else if (ss === 1) p = ((v << 16) | (buf[i] << 8) | buf[i + 1]) + 2048;
+      else if (ss === 2) p = ((v << 24) | (buf[i] << 16) | (buf[i + 1] << 8) | buf[i + 2]) + 526336;
+      else p = buf.readUInt32BE(i);
+      const len = [1, 2, 3, 4][ss];
+      const chunk = this.read(this.dataStart + p, Math.min(4096, this.size - this.dataStart - p));
+      return [this.decode(chunk, 0, this.dataStart + p)[0], i + len];
+    }
+    if (type === 0) type = 7 + buf[i++];
+    let size = ctrl & 31;
+    if (size === 29) size = 29 + buf[i++];
+    else if (size === 30) { size = 285 + buf.readUInt16BE(i); i += 2; }
+    else if (size === 31) { size = 65821 + buf.readUIntBE(i, 3); i += 3; }
+    const uint = (n) => { let x = 0; for (let k = 0; k < n; k++) x = x * 256 + buf[i + k]; return x; };
+    switch (type) {
+      case 2: return [buf.toString('utf8', i, i + size), i + size];
+      case 3: return [buf.readDoubleBE(i), i + 8];
+      case 4: return [buf.subarray(i, i + size), i + size];
+      case 5: case 6: case 9: case 10: return [uint(size), i + size];
+      case 8: return [size ? buf.readIntBE(i, size) : 0, i + size];
+      case 14: return [size !== 0, i];
+      case 15: return [buf.readFloatBE(i), i + 4];
+      case 7: {
+        const o = {};
+        for (let k = 0; k < size; k++) {
+          const [key, j] = this.decode(buf, i, base);
+          const [val, j2] = this.decode(buf, j, base);
+          o[key] = val;
+          i = j2;
+        }
+        return [o, i];
+      }
+      case 11: {
+        const a = [];
+        for (let k = 0; k < size; k++) {
+          const [val, j] = this.decode(buf, i, base);
+          a.push(val);
+          i = j;
+        }
+        return [a, i];
+      }
+      default: return [null, i];
+    }
+  }
+}
+
+// --- the geo databases: downloaded when chosen, again each month ---
+let geoDbs = { kind: null, files: [], meta: null, from: null, at: 0, error: null, busy: false };
+const geoFile = (kind, part = '') => path.join(GEO_DIR, `dbip-${kind}${part}.mmdb`);
+function geoOpen(kind) {
+  for (const d of geoDbs.files) d.db.close();
+  geoDbs.files = [];
+  const parts = [geoFile(kind), geoFile(kind, '-ipv4'), geoFile(kind, '-ipv6')].filter((f) => fs.existsSync(f));
+  for (const f of parts) {
+    try {
+      const db = new Mmdb(f);
+      geoDbs.files.push({ db, file: f, v4: !/-ipv6/.test(f), v6: !/-ipv4/.test(f) });
+    } catch (e) {
+      log(`Geo database ${path.basename(f)} could not be read: ${e.message}`);
+    }
+  }
+  geoDbs.kind = geoDbs.files.length ? kind : null;
+  const m = geoDbs.files[0]?.db.meta;
+  geoDbs.meta = m ? { built: m.build_epoch ? m.build_epoch * 1000 : null, type: m.database_type || null } : null;
+  geoCache.clear();
+}
+async function geoDownload(kind) {
+  if (geoDbs.busy) return;
+  geoDbs.busy = true;
+  fs.mkdirSync(GEO_DIR, { recursive: true, mode: 0o700 });
+  const ym = (d) => new Date(d).toISOString().slice(0, 7);
+  const errors = [];
+  const put = (parts, from, mirror) => {
+    for (const p of ['', '-ipv4', '-ipv6']) fs.rmSync(geoFile(kind, p), { force: true });
+    for (const p of parts) fs.renameSync(`${geoFile(kind, p)}.part`, geoFile(kind, p));
+    Object.assign(geoDbs, { from, mirror, at: Date.now(), error: null });
+    fs.writeFileSync(path.join(GEO_DIR, `${kind}.json`), JSON.stringify({ from, mirror, at: geoDbs.at }), { mode: 0o600 });
+    event('system', `IP location database (${kind}) downloaded from ${from}`);
+    geoOpen(kind);
+  };
+  try {
+    // DB-IP: this month's, or last month's early in a month
+    for (const t of [Date.now(), Date.now() - 32 * 864e5]) {
+      const url = `${GEO_DBIP}/dbip-${kind}-lite-${ym(t)}.mmdb.gz`;
+      try {
+        await geoFetch(url, (res) => pipeTo(res.pipe(zlib.createGunzip()), `${geoFile(kind)}.part`));
+        return put([''], new URL(url).hostname, false);
+      } catch (e) {
+        errors.push(`${new URL(url).hostname}: ${e.message}`);
+        if (/blocked|DNS/.test(e.message)) break;
+      }
+    }
+    // the npm package
+    const P = GEO_PACKAGES[kind];
+    try {
+      const meta = await geoFetch(`${GEO_NPM}/${P.pkg.replace('/', '%2f')}/latest`, (res) => readAll(res, 1 << 20).then((b) => JSON.parse(b.toString('utf8'))));
+      const tarball = meta?.dist?.tarball;
+      if (typeof tarball !== 'string' || !/^https?:\/\//.test(tarball)) throw new Error('no package to download');
+      const got = await geoFetch(tarball, (res) => untarMmdb(res.pipe(zlib.createGunzip()), P.files, (part) => `${geoFile(kind, part)}.part`));
+      if (!Object.values(P.files).every((p) => got.includes(p))) throw new Error('the package did not have the database');
+      return put(got, `${new URL(GEO_NPM).hostname} (${P.pkg} ${String(meta.version).slice(0, 30)})`, true);
+    } catch (e) {
+      errors.push(`${new URL(GEO_NPM).hostname}: ${e.message}`);
+    }
+    geoDbs.error = `Could not download the ${kind} database (${errors.join('; ')})`;
+    log(geoDbs.error);
+    geoOpen(kind); // whatever was there before
+  } finally {
+    geoDbs.busy = false;
+    for (const p of ['', '-ipv4', '-ipv6']) fs.rmSync(`${geoFile(kind, p)}.part`, { force: true });
+  }
+}
+// a GET (redirects followed), handed to `use` as a stream; at most 400 MB and 5 minutes
+function geoFetch(url, use, hops = 0) {
+  return new Promise((resolve, reject) => {
+    const mod = url.startsWith('http:') ? http : https;
+    const req = mod.get(url, { headers: { 'User-Agent': 'homelab-lookout (IP location)' }, timeout: 60000 }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && hops < 5) {
+        res.resume();
+        return geoFetch(new URL(res.headers.location, url).href, use, hops + 1).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      let bytes = 0;
+      res.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > 400 << 20) req.destroy(new Error('too large'));
+      });
+      const timer = setTimeout(() => req.destroy(new Error('took too long')), 5 * 60e3);
+      Promise.resolve(use(res)).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', (e) => reject(new Error(e.code === 'ECONNREFUSED' && /^(0\.0\.0\.0|::)$/.test(e.address || '') ? 'blocked (a DNS filter?)' : e.code === 'ENOTFOUND' ? 'not found (DNS)' : e.message)));
+  });
+}
+function readAll(stream, max) {
+  return new Promise((resolve, reject) => {
+    const parts = [];
+    let n = 0;
+    stream.on('data', (c) => {
+      n += c.length;
+      if (n > max) stream.destroy(new Error('too large'));
+      else parts.push(c);
+    });
+    stream.on('end', () => resolve(Buffer.concat(parts)));
+    stream.on('error', reject);
+  });
+}
+function pipeTo(src, file) {
+  return new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(file, { mode: 0o600 });
+    src.on('error', (e) => {
+      out.destroy();
+      reject(e);
+    });
+    out.on('error', reject);
+    out.on('finish', resolve);
+    src.pipe(out);
+  });
+}
+// The .mmdb files out of a tar stream (an npm package). `want` maps a file name to its part; the
+// parts written are returned.
+function untarMmdb(src, want, fileOf) {
+  return new Promise((resolve, reject) => {
+    let buf = Buffer.alloc(0);
+    let left = 0; // bytes of the current file still to come
+    let pad = 0;
+    let out = null;
+    const got = [];
+    const outs = [];
+    const fail = (e) => {
+      out?.destroy();
+      reject(e);
+    };
+    src.on('data', (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      while (buf.length) {
+        if (left > 0) {
+          const n = Math.min(left, buf.length);
+          if (out && !out.write(buf.subarray(0, n))) {
+            src.pause();
+            out.once('drain', () => src.resume());
+          }
+          left -= n;
+          buf = buf.subarray(n);
+          if (!left && out) {
+            out.end();
+            out = null;
+          }
+          continue;
+        }
+        if (pad > 0) {
+          const n = Math.min(pad, buf.length);
+          pad -= n;
+          buf = buf.subarray(n);
+          continue;
+        }
+        if (buf.length < 512) break;
+        const h = buf.subarray(0, 512);
+        buf = buf.subarray(512);
+        if (h.every((x) => x === 0)) continue;
+        const name = path.basename(h.toString('latin1', 0, 100).replace(/\0[\s\S]*$/, ''));
+        const size = parseInt(h.toString('latin1', 124, 136).replace(/\0[\s\S]*$/, '').trim() || '0', 8);
+        if (!Number.isFinite(size) || size < 0) return fail(new Error('a broken package'));
+        left = size;
+        pad = (512 - (size % 512)) % 512;
+        const part = h[156] === 48 || h[156] === 0 ? want[name] : undefined; // regular files only
+        out = part !== undefined && size ? fs.createWriteStream(fileOf(part), { mode: 0o600 }) : null;
+        if (out) {
+          got.push(part);
+          outs.push(new Promise((r) => out.on('close', r)));
+          out.on('error', fail);
+        }
+      }
+    });
+    src.on('error', fail);
+    src.on('end', () => {
+      out?.end();
+      Promise.all(outs).then(() => resolve(got));
+    });
+  });
+}
+function scheduleGeo() {
+  const kind = config.security.geo;
+  if (kind === 'off') return geoOpen('none');
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(GEO_DIR, `${kind}.json`), 'utf8'));
+    geoDbs.from = typeof info.from === 'string' ? info.from : null;
+    geoDbs.mirror = info.mirror === true;
+    geoDbs.at = Number(info.at) || 0;
+  } catch {
+    geoDbs.at = 0;
+  }
+  geoOpen(kind);
+  // a month old, or none yet: fetch it (in the background)
+  if (!geoDbs.files.length || Date.now() - geoDbs.at > 30 * 864e5) geoDownload(kind).catch((e) => log('IP location download failed:', e.message));
+}
+const geoCache = new Map();
+function geoLookup(ip) {
+  if (!ip || !geoDbs.files.length || isPrivateIp(ip)) return null;
+  if (geoCache.has(ip)) return geoCache.get(ip);
+  let out = null;
+  try {
+    const v4 = net.isIPv4(ip);
+    for (const d of geoDbs.files) {
+      if (v4 ? !d.v4 : !d.v6) continue;
+      const r = d.db.lookup(ip);
+      if (!r) continue;
+      // DB-IP's mirror files are flat ({ country_code, city, latitude, longitude }); its own are nested
+      const cc = r.country?.iso_code || r.country_code || null;
+      out = { cc: cc ? String(cc).toUpperCase().slice(0, 2) : null, city: r.city?.names?.en || (typeof r.city === 'string' ? r.city : null), lat: r.location?.latitude ?? r.latitude ?? null, lon: r.location?.longitude ?? r.longitude ?? null };
+      break;
+    }
+  } catch {
+    out = null;
+  }
+  if (geoCache.size > 20000) geoCache.clear();
+  geoCache.set(ip, out);
+  return out;
+}
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a === 0 || a >= 224;
+  }
+  return /^(::1?$|f[cd]|fe[89ab])/i.test(ip);
+}
+
+// --- parsing what UniFi sends ---
+// CEF: "CEF:0|Ubiquiti|UniFi Network|10.6.101|201|Threat Detected and Blocked|7|key=value …"
+function parseCefExt(s) {
+  const out = {};
+  const msgAt = s.search(/(?:^|\s)msg=/);
+  const head = msgAt >= 0 ? s.slice(0, msgAt) : s;
+  if (msgAt >= 0) out.msg = s.slice(msgAt).replace(/^\s*msg=/, '');
+  // values may hold spaces: a value runs until the next " key="
+  const re = /(?:^|\s)([A-Za-z][A-Za-z0-9_]*)=((?:\\=|[^=])*?)(?=\s+[A-Za-z][A-Za-z0-9_]*=|$)/g;
+  let m;
+  while ((m = re.exec(head))) out[m[1]] = m[2].replace(/\\([=\\|])/g, '$1').trim();
+  return out;
+}
+const ipOr = (v) => (v && net.isIP(String(v).trim()) ? String(v).trim() : null);
+function parseSecurityLine(line) {
+  const text = String(line).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, 8192);
+  const cef = /CEF:\d+\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(\d+)\|(.*)$/.exec(text);
+  if (cef) {
+    const [, vendor, product, , classId, name, sev, ext] = cef;
+    const x = parseCefExt(ext);
+    if (!/ubiquiti/i.test(vendor) || !/network/i.test(product)) return null;
+    const cat = String(x.UNIFIcategory || '');
+    const act = String(x.act || '').toLowerCase();
+    const blocked = /block|drop|deny|reject/.test(act) || /blocked/i.test(name);
+    const ips = Boolean(x.UNIFIipsSignature || x.UNIFIipsSignatureId) || /IDS|IPS/i.test(x.UNIFIpolicyType || '');
+    if (!/security|firewall|threat/i.test(cat) && !ips && !(Number(classId) >= 200 && Number(classId) < 300)) return null;
+    if (!blocked && !ips) return null; // allowed traffic is not kept
+    const dir = /out/i.test(x.UNIFIdirection || '') ? 'out' : /in/i.test(x.UNIFIdirection || '') ? 'in' : null;
+    return {
+      t: Date.parse(x.UNIFIutcTime) || Number(x.rt) || Date.now(),
+      kind: ips ? 'ips' : 'firewall', action: blocked ? 'blocked' : 'alerted', dir,
+      src: ipOr(x.src), dst: ipOr(x.dst), sport: Number(x.spt) || null, dport: Number(x.dpt) || null, proto: x.proto || null,
+      srcCc: /^[A-Z]{2}$/.test(x.UNIFIsrcRegion || '') ? x.UNIFIsrcRegion : null, dstCc: /^[A-Z]{2}$/.test(x.UNIFIdstRegion || '') ? x.UNIFIdstRegion : null,
+      client: x.UNIFIsrcClientAlias && dir !== 'in' ? x.UNIFIsrcClientAlias : x.UNIFIdstClientAlias && dir === 'in' ? x.UNIFIdstClientAlias : x.UNIFIsrcClientAlias || null,
+      clientMac: (dir === 'in' ? x.UNIFIdstClientMac : x.UNIFIsrcClientMac) || null,
+      sig: x.UNIFIipsSignature || x.UNIFIpolicyName || name || null, sigId: Number(x.UNIFIipsSignatureId) || null,
+      policy: x.UNIFIpolicyName || null, risk: x.UNIFIrisk || (Number(sev) >= 9 ? 'high' : Number(sev) >= 6 ? 'medium' : 'low'),
+      session: x.UNIFIipsSessionId || null,
+    };
+  }
+  // iptables: "[WAN_IN-D-2000] DESCR="Block bad" IN=eth8 OUT= … SRC=1.2.3.4 DST=… PROTO=TCP SPT=… DPT=…"
+  const rule = /\[([A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*)\]/.exec(text);
+  if (rule && /\bSRC=/.test(text) && /\bIN=/.test(text)) {
+    const f = {};
+    for (const m of text.matchAll(/\b([A-Z]+)=(\S*)/g)) f[m[1]] = m[2];
+    const blocked = /-(D|R)-|DROP|BLOCK|DENY|REJECT/i.test(rule[1]);
+    if (!blocked) return null;
+    const descr = /DESCR="([^"]*)"/.exec(text)?.[1] || null;
+    const src = ipOr(f.SRC);
+    const dst = ipOr(f.DST);
+    return { t: Date.now(), kind: 'firewall', action: 'blocked', dir: src && dst ? (isPrivateIp(src) && !isPrivateIp(dst) ? 'out' : !isPrivateIp(src) ? 'in' : null) : null,
+      src, dst, sport: Number(f.SPT) || null, dport: Number(f.DPT) || null, proto: f.PROTO || null, srcCc: null, dstCc: null, client: null, clientMac: null,
+      sig: descr || rule[1], sigId: null, policy: descr || rule[1], risk: 'low', session: null };
+  }
+  return null;
+}
+
+// --- the store ---
+let secDb = null;
+let secSql = null;
+const secStats = { syslog: { listening: false, error: null, received: 0, kept: 0, lastAt: null, lastFrom: null, refused: 0 }, api: { at: null, error: null, via: null, kept: 0 } };
+function openSecurityDb() {
+  if (!sqlite) return null;
+  const db = new sqlite.DatabaseSync(SECURITY_DB);
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, kind TEXT, action TEXT, dir TEXT, src TEXT, dst TEXT, sport INTEGER, dport INTEGER, proto TEXT,
+      remote TEXT, cc TEXT, city TEXT, lat REAL, lon REAL, client TEXT, mac TEXT, sig TEXT, sigid INTEGER, policy TEXT, risk TEXT, via TEXT, fp TEXT UNIQUE);
+    CREATE INDEX IF NOT EXISTS events_t ON events(t);
+    CREATE TABLE IF NOT EXISTS hourly (hour INTEGER NOT NULL, kind TEXT NOT NULL, cc TEXT NOT NULL, city TEXT NOT NULL, lat REAL, lon REAL, n INTEGER NOT NULL, PRIMARY KEY (hour, kind, cc, city));`);
+  try { fs.chmodSync(SECURITY_DB, 0o600); } catch { /* ok */ }
+  secSql = {
+    insert: db.prepare('INSERT OR IGNORE INTO events (t, kind, action, dir, src, dst, sport, dport, proto, remote, cc, city, lat, lon, client, mac, sig, sigid, policy, risk, via, fp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
+    count: db.prepare('INSERT INTO hourly (hour, kind, cc, city, lat, lon, n) VALUES (?,?,?,?,?,?,1) ON CONFLICT(hour, kind, cc, city) DO UPDATE SET n = n + 1'),
+  };
+  return db;
+}
+
+// one event: where the other end is, then kept (once: the same event from syslog and the API counts once)
+function securityRecord(e, via) {
+  if (!secDb) return false;
+  const remote = e.dir === 'out' ? e.dst || null : e.dir === 'in' ? e.src || null : [e.src, e.dst].find((ip) => ip && !isPrivateIp(ip)) || null;
+  const regionCc = e.dir === 'out' ? e.dstCc : e.srcCc || e.dstCc;
+  const g = remote ? geoLookup(remote) : null;
+  const cc = g?.cc || regionCc || null;
+  const city = config.security.geo === 'city' ? g?.city || null : null;
+  const t = Math.min(e.t || Date.now(), Date.now());
+  const fp = e.session ? `s:${e.session}` : crypto.createHash('sha1').update([Math.round(t / 2000), e.kind, e.src, e.dst, e.sport, e.dport, e.sig].join('|')).digest('base64').slice(0, 22);
+  const r = secSql.insert.run(t, e.kind, e.action, e.dir, e.src, e.dst, e.sport, e.dport, e.proto, remote, cc, city, city ? g.lat : null, city ? g.lon : null, e.client ? String(e.client).slice(0, 80) : null, e.clientMac, e.sig ? String(e.sig).slice(0, 160) : null, e.sigId, e.policy ? String(e.policy).slice(0, 80) : null, e.risk, via, fp);
+  if (!r.changes) return false;
+  secSql.count.run(Math.floor(t / 3600e3) * 3600e3, e.kind, cc || '', city || '', city ? g.lat : null, city ? g.lon : null);
+  if (e.kind === 'ips' && insideThreat(e)) alertsSoon();
+  return true;
+}
+const insideThreat = (e) => e.kind === 'ips' && (e.dir === 'out' || (e.src && isPrivateIp(e.src) && e.dst && !isPrivateIp(e.dst)));
+
+function pruneSecurity() {
+  if (!secDb) return;
+  const s = config.security;
+  secDb.prepare('DELETE FROM events WHERE t < ?').run(Date.now() - s.keepEventsDays * 864e5);
+  secDb.prepare('DELETE FROM hourly WHERE hour < ?').run(Date.now() - s.keepCountsDays * 864e5);
+}
+
+// --- syslog: UDP (and TCP, one line per event) on the chosen port ---
+let syslogServers = [];
+function allowedSender(ip) {
+  const a = String(ip).replace(/^::ffff:/, '');
+  const list = config.security.syslog.allow;
+  if (!list.length) return isPrivateIp(a);
+  return list.some((x) => {
+    if (!x.includes('/')) return x === a;
+    const [base, bits] = x.split('/');
+    if (!net.isIPv4(a)) return false;
+    const n = (s) => s.split('.').reduce((acc, o) => acc * 256 + Number(o), 0);
+    const mask = Number(bits) === 0 ? 0 : 2 ** 32 - 2 ** (32 - Number(bits));
+    return Math.floor(n(a) / 2 ** (32 - Number(bits))) === Math.floor(n(base) / 2 ** (32 - Number(bits))) && mask >= 0;
+  });
+}
+function syslogLine(line, from) {
+  secStats.syslog.received++;
+  if (!allowedSender(from)) {
+    secStats.syslog.refused++;
+    return;
+  }
+  secStats.syslog.lastAt = Date.now();
+  secStats.syslog.lastFrom = String(from).replace(/^::ffff:/, '');
+  const e = parseSecurityLine(line);
+  if (e && securityRecord(e, 'syslog')) secStats.syslog.kept++;
+}
+function scheduleSyslog() {
+  for (const s of syslogServers) s.close();
+  syslogServers = [];
+  secStats.syslog.listening = false;
+  secStats.syslog.error = null;
+  const sy = config.security.syslog;
+  if (!sy.enabled || !secDb) return;
+  // the dashboard's own address; behind a proxy on 127.0.0.1 the gateway can't reach that, so then
+  // every address (the senders are still checked: private addresses, or the ones listed)
+  const bindHost = (process.env.SYSLOG_HOST || (/^(127\.|::1$|localhost$)/.test(HOST) ? '0.0.0.0' : HOST)).trim();
+  secStats.syslog.bind = bindHost;
+  const udp = dgram.createSocket(net.isIPv6(bindHost) ? 'udp6' : 'udp4');
+  udp.on('message', (msg, rinfo) => {
+    for (const line of msg.toString('utf8').split(/\r?\n/)) if (line.trim()) syslogLine(line, rinfo.address);
+  });
+  udp.on('listening', () => (secStats.syslog.listening = true));
+  udp.on('error', (e) => {
+    secStats.syslog.error = e.code === 'EADDRINUSE' ? `Port ${sy.port} is in use` : e.code === 'EACCES' ? `Not allowed to use port ${sy.port}` : e.message;
+    secStats.syslog.listening = false;
+    udp.close();
+  });
+  udp.bind(sy.port, bindHost);
+  const tcp = net.createServer((sock) => {
+    if (!allowedSender(sock.remoteAddress)) {
+      secStats.syslog.refused++;
+      return sock.destroy();
+    }
+    let buf = '';
+    sock.setTimeout(300000, () => sock.destroy());
+    sock.on('data', (c) => {
+      buf += c.toString('utf8');
+      if (buf.length > 1 << 20) return sock.destroy();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        // octet-counted framing ("123 <134>…") is stripped
+        if (line.trim()) syslogLine(line.replace(/^\d+ (?=<)/, ''), sock.remoteAddress);
+      }
+    });
+    sock.on('error', () => {});
+  });
+  tcp.maxConnections = 20;
+  tcp.on('error', () => {});
+  tcp.listen(sy.port, bindHost);
+  syslogServers = [udp, tcp];
+}
+
+// --- the UniFi API: the IPS events, every 5 minutes ---
+async function unifiPost(h, password, apiPath, body) {
+  const key = `${h.id}|${h.address}|${h.username}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cookie = unifiSessions.get(key)?.cookie || (await unifiLogin(h, password));
+    const csrf = unifiSessions.get(key)?.csrf;
+    const r = await httpsRequest(connectHost(h), h.address, { method: 'POST', path: apiPath, body: JSON.stringify(body), headers: { Cookie: cookie, ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, full: true, maxBytes: 16 << 20 });
+    if (r.status === 401 && attempt === 0) {
+      unifiSessions.delete(key);
+      continue;
+    }
+    if (r.status < 200 || r.status >= 300) throw Object.assign(new UserError(`HTTP ${r.status}`), { status: r.status });
+    if (!r.json) throw new UserError('Invalid JSON response');
+    return r.json;
+  }
+  throw new UserError('UniFi session could not be established');
+}
+// a row from either API, made into an event: the legacy one has src_ip, dest_ip, inner_alert_*; the
+// v2 system log is read loosely (its fields aren't documented): addresses and a signature where found
+function apiEvent(row) {
+  if (!row || typeof row !== 'object') return null;
+  if (row.src_ip || row.dest_ip || row.inner_alert_signature) {
+    const src = ipOr(row.src_ip);
+    const dst = ipOr(row.dest_ip);
+    return { t: Number(row.timestamp) || Number(row.time) || Date.now(), kind: 'ips', action: /block|drop/i.test(row.inner_alert_action || 'blocked') ? 'blocked' : 'alerted',
+      dir: src && dst ? (isPrivateIp(src) && !isPrivateIp(dst) ? 'out' : 'in') : null, src, dst, sport: Number(row.src_port) || null, dport: Number(row.dest_port) || null, proto: row.proto || null,
+      srcCc: /^[A-Z]{2}$/.test(row.srcipCountry || '') ? row.srcipCountry : null, dstCc: /^[A-Z]{2}$/.test(row.dstipCountry || '') ? row.dstipCountry : null,
+      client: row.src_name || row.hostname || null, clientMac: row.src_mac || null, sig: row.inner_alert_signature || row.msg || null, sigId: Number(row.inner_alert_signature_id) || null,
+      policy: row.inner_alert_category || row.catname || null, risk: Number(row.inner_alert_severity) <= 1 ? 'high' : Number(row.inner_alert_severity) === 2 ? 'medium' : 'low', session: row.unique_alertid || row._id || null };
+  }
+  const flat = [];
+  const walk = (o, k = '') => {
+    if (o && typeof o === 'object') for (const [kk, v] of Object.entries(o)) walk(v, `${k}.${kk}`);
+    else flat.push([k.toLowerCase(), o]);
+  };
+  walk(row);
+  const find = (re) => flat.find(([k, v]) => re.test(k) && ipOr(v))?.[1] || null;
+  const src = ipOr(find(/src|source|client/)) || null;
+  const dst = ipOr(find(/dst|dest|target/)) || null;
+  const text = String(row.message || row.msg || row.title || '');
+  const ipsInText = [...text.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/g)].map((m) => m[1]).filter((x) => net.isIPv4(x));
+  const s2 = src || ipsInText[0] || null;
+  const d2 = dst || ipsInText[1] || null;
+  const subcat = String(row.subcategory || row.subCategory || '');
+  return { t: Number(row.timestamp) || Date.parse(row.time) || Date.now(), kind: /INTRUSION|IPS|THREAT/i.test(subcat + (row.key || '')) ? 'ips' : 'firewall', action: 'blocked',
+    dir: s2 && d2 ? (isPrivateIp(s2) && !isPrivateIp(d2) ? 'out' : 'in') : null, src: s2, dst: d2, sport: null, dport: Number(flat.find(([k]) => /dst.?port|dest.?port/.test(k))?.[1]) || null, proto: null,
+    srcCc: null, dstCc: null, client: null, clientMac: null, sig: String(flat.find(([k]) => /signature|rule|policy/.test(k))?.[1] || row.title || text || '').slice(0, 160) || null, sigId: null, policy: null, risk: /HIGH/i.test(row.severity || '') ? 'high' : 'medium', session: row.id || row._id || null };
+}
+async function pollSecurityApi() {
+  const a = config.security.api;
+  const h = a.enabled && config.hosts.find((x) => x.id === a.hostId && x.type === 'unifi');
+  if (!h || !secDb) return;
+  const pw = decryptSecret(h);
+  const end = Date.now();
+  const start = Math.max(end - 24 * 3600e3, secStats.api.until || 0) - 10 * 60e3; // overlap; the same event is kept once
+  let rows = null;
+  let via = 'stat/ips/event';
+  try {
+    try {
+      const j = await unifiPost(h, pw, '/proxy/network/api/s/default/stat/ips/event', { start, end, _limit: 2000 });
+      rows = Array.isArray(j.data) ? j.data : Array.isArray(j) ? j : null;
+    } catch (e) {
+      if (e.status !== 404 && e.status !== 400) throw e;
+    }
+    // Network 10 and newer: the full system log, SECURITY (firewall blocks and IPS), page by page
+    if (!rows?.length) {
+      via = 'system log';
+      rows = [];
+      for (let page = 0; page < 10; page++) {
+        const j = await unifiPost(h, pw, '/proxy/network/v2/api/site/default/system-log/all', { timestampFrom: start, timestampTo: end, categories: ['SECURITY'], pageNumber: page, pageSize: 100 });
+        const list = Array.isArray(j) ? j : j.data || j.logs || j.items || [];
+        rows.push(...list);
+        if (list.length < 100) break;
+      }
+    }
+    let kept = 0;
+    for (const row of rows) {
+      const e = apiEvent(row);
+      if (e && (e.src || e.dst || e.sig) && securityRecord(e, 'api')) kept++;
+    }
+    secStats.api = { at: Date.now(), error: null, via, kept: (secStats.api.kept || 0) + kept, until: end };
+  } catch (e) {
+    secStats.api = { ...secStats.api, at: Date.now(), error: e.message };
+  }
+}
+
+let secTimers = [];
+function scheduleSecurity() {
+  for (const t of secTimers) clearInterval(t);
+  secTimers = [];
+  if (!secDb && sqlite && securityOn()) {
+    try {
+      secDb = openSecurityDb();
+    } catch (e) {
+      log('The security database could not be opened:', e.message);
+    }
+  }
+  scheduleSyslog();
+  if (!securityOn()) return geoOpen('none'); // nothing downloaded or read while it is off
+  scheduleGeo();
+  pruneSecurity();
+  const t1 = setInterval(pruneSecurity, 3600e3);
+  const t2 = setInterval(() => pollSecurityApi().catch(() => {}), 5 * 60e3);
+  const t3 = setInterval(() => config.security.geo !== 'off' && Date.now() - geoDbs.at > 30 * 864e5 && geoDownload(config.security.geo).catch(() => {}), 24 * 3600e3);
+  secTimers = [t1, t2, t3];
+  for (const t of secTimers) t.unref();
+  pollSecurityApi().catch(() => {});
+}
+const securityOn = () => config.security.syslog.enabled || config.security.api.enabled;
+
+// Where you are, for the lines on the map: as set in Admin, else where your public IP is (from the
+// UniFi console) by the location database
+function securityHome() {
+  const h = config.security.home;
+  if (h && h.includes(',')) {
+    const [lat, lon] = h.split(',').map(Number);
+    return { lat, lon, cc: null, from: 'set' };
+  }
+  if (h) return { cc: h, lat: null, lon: null, from: 'set' };
+  const ip = Object.values(alertState.wan || {}).find((x) => net.isIP(String(x)));
+  const g = ip ? geoLookup(ip) : null;
+  return g?.cc ? { cc: g.cc, lat: g.lat ?? null, lon: g.lon ?? null, from: 'ip' } : null;
+}
+
+// --- for the pages ---
+const SEC_RANGES = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5, '1y': 365 * 864e5 };
+function securitySummary(range = '24h', { detail = false } = {}) {
+  if (!securityOn() || !secDb) return null;
+  const ms = SEC_RANGES[range] || SEC_RANGES['24h'];
+  const from = Date.now() - ms;
+  const q = (sql, ...a) => secDb.prepare(sql).all(...a);
+  const totals = Object.fromEntries(q('SELECT kind, sum(n) n FROM hourly WHERE hour >= ? GROUP BY kind', Math.floor(from / 3600e3) * 3600e3).map((r) => [r.kind, Number(r.n)]));
+  const countries = q("SELECT cc, sum(n) n FROM hourly WHERE hour >= ? AND cc != '' GROUP BY cc ORDER BY n DESC", Math.floor(from / 3600e3) * 3600e3).map((r) => ({ cc: r.cc, n: Number(r.n) }));
+  const cities = config.security.geo === 'city' ? q("SELECT city, cc, avg(lat) lat, avg(lon) lon, sum(n) n FROM hourly WHERE hour >= ? AND city != '' AND lat IS NOT NULL GROUP BY city, cc ORDER BY n DESC LIMIT 400", Math.floor(from / 3600e3) * 3600e3).map((r) => ({ city: r.city, cc: r.cc, lat: r.lat, lon: r.lon, n: Number(r.n) })) : [];
+  const unknown = Number(q("SELECT sum(n) n FROM hourly WHERE hour >= ? AND cc = ''", Math.floor(from / 3600e3) * 3600e3)[0]?.n || 0);
+  const inside = q("SELECT t, client, src, dst, dport, sig, risk, cc FROM events WHERE kind = 'ips' AND t >= ? AND (dir = 'out') ORDER BY t DESC LIMIT 20", from);
+  // the lines on the map: from where (or, going out, to where), the busiest, from the events kept
+  const flows = q('SELECT dir, cc, city, avg(lat) lat, avg(lon) lon, count(*) n FROM events WHERE t >= ? AND cc IS NOT NULL GROUP BY dir, cc, city ORDER BY n DESC LIMIT 24', from)
+    .map((r) => ({ dir: r.dir === 'out' ? 'out' : 'in', cc: r.cc, city: r.city || null, lat: r.lat ?? null, lon: r.lon ?? null, n: Number(r.n) }));
+  const out = { range, total: (totals.ips || 0) + (totals.firewall || 0), ips: totals.ips || 0, firewall: totals.firewall || 0, countries, cities, unknown, inside, flows, home: securityHome(), geo: config.security.geo };
+  if (detail) {
+    out.hours = q('SELECT hour, sum(n) n FROM hourly WHERE hour >= ? GROUP BY hour ORDER BY hour', Math.floor(from / 3600e3) * 3600e3).map((r) => [r.hour, Number(r.n)]);
+    out.recent = q('SELECT t, kind, action, dir, remote, cc, city, dport, proto, sig, client, risk FROM events WHERE t >= ? ORDER BY t DESC LIMIT 50', from);
+    out.signatures = q("SELECT sig, count(*) n FROM events WHERE t >= ? AND sig IS NOT NULL GROUP BY sig ORDER BY n DESC LIMIT 10", from);
+    out.ports = q('SELECT dport, proto, count(*) n FROM events WHERE t >= ? AND dport IS NOT NULL GROUP BY dport, proto ORDER BY n DESC LIMIT 10', from);
+    out.keptDays = config.security.keepEventsDays;
+  }
+  return out;
+}
+
+// How much room it takes, and an estimate for other choices: from the last week's pace
+function securityStorage() {
+  if (!secDb) return sqlite ? { bytes: 0, events: 0, hourly: 0, eventsPerDay: 0, countsPerDay: 0, perEventB: 260, perCountB: 70, geoBytes: 0 } : null;
+  const one = (sql, ...a) => secDb.prepare(sql).get(...a);
+  const bytes = (() => { try { return fs.statSync(SECURITY_DB).size + (fs.existsSync(`${SECURITY_DB}-wal`) ? fs.statSync(`${SECURITY_DB}-wal`).size : 0); } catch { return 0; } })();
+  const events = Number(one('SELECT count(*) n FROM events').n);
+  const hourly = Number(one('SELECT count(*) n FROM hourly').n);
+  const since = Number(one('SELECT min(t) t FROM events').t || Date.now());
+  const days = Math.max(1, (Date.now() - since) / 864e5);
+  const perEventB = events ? Math.max(150, (bytes * 0.85) / Math.max(events, 1)) : 260;
+  const perCountB = 70;
+  const weekStart = Date.now() - 7 * 864e5;
+  const eventsPerDay = Number(one('SELECT count(*) n FROM events WHERE t >= ?', weekStart).n) / Math.min(7, days);
+  const countsPerDay = Number(one('SELECT count(*) n FROM hourly WHERE hour >= ?', weekStart).n) / Math.min(7, days);
+  return { bytes, events, hourly, eventsPerDay: Math.round(eventsPerDay), countsPerDay: Math.round(countsPerDay), perEventB: Math.round(perEventB), perCountB, geoBytes: geoDbs.files.reduce((s, f) => s + f.db.size, 0) };
+}
+
+function securityAdminState() {
+  const s = config.security;
+  return {
+    settings: s,
+    sqlite: Boolean(sqlite),
+    syslog: { ...secStats.syslog, port: s.syslog.port },
+    api: { at: secStats.api.at, error: secStats.api.error, via: secStats.api.via, kept: secStats.api.kept },
+    geo: { kind: geoDbs.kind, from: geoDbs.from, at: geoDbs.at, built: geoDbs.meta?.built || null, error: geoDbs.error, busy: geoDbs.busy, mirror: Boolean(geoDbs.mirror) },
+    storage: securityStorage(),
+    home: securityHome(),
+    consoles: config.hosts.filter((h) => h.type === 'unifi').map((h) => ({ id: h.id, name: config.devices.find((d) => d.id === h.deviceId)?.name || h.name })),
+    server: { addresses: Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address) },
+  };
+}
+
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
   if (cmd === 'set-admin') return cliSetAdmin(arg);
@@ -14085,6 +14885,7 @@ async function main() {
   schedulePolling();
   scheduleClaude();
   scheduleClimate();
+  scheduleSecurity();
   setInterval(pruneEvents, 24 * 3600 * 1000).unref();
   setInterval(pruneIncidents, 24 * 3600 * 1000).unref();
   setInterval(() => incidentsDirty && saveIncidents(), 60 * 1000).unref();
@@ -14101,6 +14902,7 @@ async function main() {
       saveEnergy();
       saveHistory();
       histDb?.close(); // folds the write-ahead log into history.db
+      secDb?.close();
       saveAlertState();
       if (rememberedDirty) saveRemembered();
       if (sessionsDirty) saveSessions();

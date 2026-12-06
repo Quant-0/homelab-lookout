@@ -23,12 +23,12 @@ const panelNodes = new Map(); // uid -> its section, kept between renders
 
 const TYPES = {
   spot: ['Needs you', 'triangle-alert'], list: ['All problems', 'list'], power: ['Power now', 'zap'], net: ['Internet', 'globe'], rack: ['Rack', 'server'],
-  devices: ['Devices', 'server'], claude: ['Claude', 'sparkles'], climate: ['Climate', 'thermometer'],
+  devices: ['Devices', 'server'], claude: ['Claude', 'sparkles'], climate: ['Climate', 'thermometer'], security: ['Blocked', 'shield-check'],
   clock: ['Clock', 'clock'], device: ['A device', 'server'], service: ['A service', 'globe'], graph: ['A graph', 'chart-column'], note: ['A note', 'file-text'],
 };
-const SINGLE = ['spot', 'list', 'power', 'net', 'rack', 'devices', 'claude', 'climate'];
+const SINGLE = ['spot', 'list', 'power', 'net', 'rack', 'devices', 'claude', 'climate', 'security'];
 // a panel there can only be one of keeps the id it always had (links and tests use them)
-const IDS = { spot: 'spot', list: 'list', power: 'power', net: 'net', rack: 'rack', devices: 'devs', claude: 'claude', climate: 'climate' };
+const IDS = { spot: 'spot', list: 'list', power: 'power', net: 'net', rack: 'rack', devices: 'devs', claude: 'claude', climate: 'climate', security: 'security' };
 // the panels a new install starts with (as the server's defaultWallLayout)
 const FACTORY = [
   { uid: 'spot', type: 'spot', w: 1, h: 1, title: null, opts: { seconds: 8 } },
@@ -317,6 +317,15 @@ function drawClimate(box, p) {
   if (p.title !== null) box.firstElementChild?.replaceWith(...[head(p)].filter(Boolean));
 }
 
+let securityDrawn = null;
+function drawSecurity(box, p) {
+  // the map is drawn again only when something changed (it is the heaviest thing on the wall)
+  const key = JSON.stringify([data.security, p.title, p.opts, Boolean(edit)]);
+  if (securityDrawn?.box === box && securityDrawn.key === key) return;
+  securityDrawn = { box, key };
+  NetSec.wallPanel(box, data.security, p);
+}
+
 function drawClock(box, p) {
   const now = new Date();
   box.replaceChildren(...[
@@ -341,7 +350,7 @@ function drawNote(box, p) {
   box.replaceChildren(...[p.title ? el('div', { class: 'lbl' }, HD.icon('file-text'), p.title) : null, el('div', { class: 'note-text', text: p.opts.text || (edit ? 'Write the note in its options (the gear).' : '') })].filter(Boolean));
 }
 
-const DRAW = { spot: drawSpot, list: drawList, power: drawPower, net: drawNet, rack: drawRack, devices: drawDevices, claude: drawClaude, climate: drawClimate, clock: drawClock, device: drawDevice, service: drawService, graph: drawGraph, note: drawNote };
+const DRAW = { spot: drawSpot, list: drawList, power: drawPower, net: drawNet, rack: drawRack, devices: drawDevices, claude: drawClaude, climate: drawClimate, security: drawSecurity, clock: drawClock, device: drawDevice, service: drawService, graph: drawGraph, note: drawNote };
 
 // --- services along the bottom ---
 function renderServices() {
@@ -653,6 +662,7 @@ async function openPanelOptions(p) {
         o.sensors ? pickList(all, o.sensors, (id, on) => { o.sensors = on ? [...o.sensors, id] : o.sensors.filter((x) => x !== id); update(); }) : null,
         field('Humidity', checks([['h', 'Show the humidity']], o.humidity === false ? [] : ['h'], (v) => (o.humidity = v.includes('h')))));
     }
+    if (p.type === 'security') own.push(field('Show', checks([['split', 'Intrusion prevention and firewall apart'], ['top', 'The top countries']], [o.split !== false ? 'split' : null, o.top !== false ? 'top' : null].filter(Boolean), (v) => { o.split = v.includes('split'); o.top = v.includes('top'); })));
     if (p.type === 'clock') own.push(field('Show', checks([['date', 'The date'], ['seconds', 'Seconds']], [o.date !== false ? 'date' : null, o.seconds ? 'seconds' : null].filter(Boolean), (v) => { o.date = v.includes('date'); o.seconds = v.includes('seconds'); })));
     if (p.type === 'device') own.push(field('Device', select(o.deviceId || '', [['', 'Choose…'], ...data.devices.map((d) => [d.id, d.name])], (v) => (o.deviceId = v || undefined))));
     if (p.type === 'service') own.push(field('Service', select(o.serviceId || '', [['', 'Choose…'], ...(services?.groups || []).flatMap((g) => g.services || []).map((s) => [s.id, s.name])], (v) => (o.serviceId = v || undefined))));

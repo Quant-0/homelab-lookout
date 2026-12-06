@@ -11,6 +11,7 @@ Home answers one question: is everything all right?
 - **Power** and **Internet**: two big cards with the number now and a graph of the last day. Power opens the details: today, this month, the month's forecast, cost per day and the year. Internet comes from the gateway (UniFi or Omada): up or down, traffic against your last speed test, clients, the provider with its logo, and the public IP (only when signed in).
 - **Claude** (when set up, see [Claude usage](claude.md)): Claude Code's tokens today and this week, the cost at API prices, the plan limits and Claude's status.
 - **Climate** (when set up, see [Climate sensors](climate.md)): a tile per sensor by room, with the temperature, humidity, a thermostat's setting, motion and a low battery.
+- **Network security** (when set up, see [Network security](network-security.md)): what the gateway blocked in 24 hours, the top countries and a small world map.
 - **Devices**: one tile per device, drawn as it looks, with one status (*OK*, *Warning*, *Fault*, *Offline*, *Unreachable* or *Maintenance*), its worst problem or its model, and one key number.
 - **At the bottom**: services up, VMs running and updates waiting, each a link.
 
@@ -71,7 +72,7 @@ The buttons fade out when nobody touches the screen. The full-screen button keep
 **Customize** (signed in) turns the wall itself into the editor:
 
 - **Drag** a panel by its bar to move it; **drag its lower right corner** to make it wider or taller (it snaps to the grid). The **×** removes it.
-- Its **options** (the sliders button): a title of its own or none, and what it shows: the graph's time span (24 hours, 7 days, 30 days), which numbers, how long *Needs you* shows each problem, patch cables on the rack, the devices, the climate sensors, Claude's style.
+- Its **options** (the sliders button): a title of its own or none, and what it shows: the graph's time span (24 hours, 7 days, 30 days), which numbers, how long *Needs you* shows each problem, patch cables on the rack, the devices, the climate sensors, Claude's style, network security's split and countries.
 - The bar at the top: **columns** (2–6), **rows** (automatic, or a fixed number), **text size** (70–160 %), the **space** between panels, the top bar (logo and title, clock, VMs running), the services along the bottom, and **Add a panel**.
 - New panels: a big **clock**, **one device** (its front, state and numbers), **one service**, **a graph** of any value Lookout keeps (power, temperatures, CPU, traffic, ping, a UPS…), and **a note** with your own text.
 - **Layouts for each screen:** *New layout…* makes one with a name, such as *Kitchen tablet*. That screen opens `/wall?layout=kitchen-tablet`; plain `/wall` shows the default one. **Default** starts a layout again from the original panels.
