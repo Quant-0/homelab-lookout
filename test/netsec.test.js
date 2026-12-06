@@ -102,6 +102,9 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
     '<4>Dec  6 10:16:14 UDM-Pro kernel: [WAN_IN-D-2000] DESCR="Block bad countries" IN=eth8 OUT=br0 MAC=00:11 SRC=81.9.9.9 DST=192.168.1.20 LEN=60 TOS=0x00 PROTO=TCP SPT=40000 DPT=8080 WINDOW=1024',
     // one of your own networks to another (IoT VLAN to LAN): not for the map
     '<4>Dec  6 10:16:14 UDM-Pro kernel: [LAN_IN-D-2001] DESCR="Block IoT to LAN" IN=br10 OUT=br0 SRC=192.168.10.5 DST=192.168.1.10 PROTO=TCP SPT=40001 DPT=445',
+    // an IoT device to the gateway itself (UniFi names no destination): not for the map either
+    '<14>Dec  6 17:08:01 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.0.162|302|Blocked by Firewall|3|UNIFIcategory=Security UNIFIsubCategory=Firewall src=192.168.30.21 spt=5353 proto=UDP dpt=46626 act=blocked UNIFIpolicyName=Block IoT to UDM Pro UNIFIsrcZone=IoT UNIFIdstZone=Gateway UNIFIsrcClientAlias=Google Nest Hub 97:f1 msg=Blocked',
+    '<14>Dec  6 17:08:02 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.0.162|302|Blocked by Firewall|3|UNIFIcategory=Security UNIFIsubCategory=Firewall proto=UDP act=blocked UNIFIpolicyName=Block IoT to UDM Pro UNIFIsrcZone=IoT UNIFIdstZone=Gateway UNIFIsrcClientAlias=Stue-TV 26:d3 msg=Blocked',
     // allowed traffic and other noise: not kept
     '<4>Dec  6 10:16:15 UDM-Pro kernel: [LAN_LOCAL-A-4000] DESCR="Allow DNS" IN=br0 OUT= SRC=192.168.1.30 DST=192.168.1.1 PROTO=UDP SPT=5353 DPT=53',
     '<14>Dec  6 10:16:16 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.0.162|400|WiFi Client Connected|1|UNIFIcategory=Monitoring UNIFIclientAlias=phone msg=connected',

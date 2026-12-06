@@ -2707,3 +2707,5 @@ button.linklike:hover { text-decoration-color: currentColor; }
 .detail-actions.wrap { flex-wrap: wrap; }
 .ns-ip-h { margin: 20px 0 4px; font-size: 15px; font-weight: 600; text-align: left; }
 .ns-ip .detail-actions { margin-top: 10px; }
+.user-menu-item[aria-current="page"] { background: var(--accent-wash); color: var(--accent); }
+.user-menu-item[aria-current="page"] svg { color: var(--accent); }

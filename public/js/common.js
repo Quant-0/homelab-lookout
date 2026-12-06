@@ -324,7 +324,8 @@ const HD = (() => {
   }
 
   // --- App shell: a bar at the top on wide screens, a tab bar at the bottom on phones ---
-  // Docs and Updates need a login or a remembered device; Admin always asks for the password.
+  // Docs and Updates need a login or a remembered device; Admin always asks for the password. Docs
+  // and Log (`menu`) are in the menu on the avatar, not the top bar.
   const NAV = [
     { key: 'overview', label: 'Home', href: '/', icon: 'house' },
     { key: 'rack', label: 'Rack', href: '/#rack', icon: 'server', rack: true },
@@ -333,9 +334,9 @@ const HD = (() => {
     { key: 'energy', label: 'Energy', href: '/energy', icon: 'zap' },
     { key: 'report', label: 'Report', href: '/report', icon: 'chart-column', signed: true },
     { key: 'security', label: 'Security', href: '/security', icon: 'shield-check', signed: true },
-    { key: 'docs', label: 'Docs', href: '/docs', icon: 'book-open', signed: true },
+    { key: 'docs', label: 'Docs', href: '/docs', icon: 'book-open', signed: true, menu: true },
     { key: 'updates', label: 'Updates', href: '/updates', icon: 'circle-arrow-up', signed: true },
-    { key: 'log', label: 'Log', href: '/log', icon: 'list', admin: true },
+    { key: 'log', label: 'Log', href: '/log', icon: 'list', admin: true, menu: true },
   ];
   let shellState = { active: null, title: 'Homelab Lookout', admin: false, viewer: false, updates: 0, rack: true, vms: true };
   let userName = null;
@@ -357,7 +358,7 @@ const HD = (() => {
       side.setAttribute('aria-label', 'Main');
       side.replaceChildren(
         el('a', { class: 'brand', href: '/', title: st.title }, el('img', { src: '/logo', alt: '' }), el('span', { class: 'brand-name', text: st.title })),
-        el('div', { class: 'nav-list' }, items.map((n) => navLink(n, 'nav-item'))),
+        el('div', { class: 'nav-list' }, items.filter((n) => !n.menu).map((n) => navLink(n, 'nav-item'))),
         el('div', { class: 'nav-foot' },
           el('button', { type: 'button', class: 'search-button', title: 'Search (Ctrl K or /)', 'aria-label': 'Search', 'aria-keyshortcuts': 'Control+K', onclick: openSearch },
             icon('search'), el('span', { class: 'label', text: 'Search' }), el('kbd', { text: navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K' })),
@@ -419,7 +420,7 @@ const HD = (() => {
   function userButton(st, admin) {
     const who = userName || (st.viewer ? 'This device' : 'Admin');
     const role = st.viewer ? 'View only' : 'Administrator';
-    const btn = el('button', { type: 'button', class: `avatar-button${st.active === 'admin' ? ' active' : ''}`, title: `${who} · ${role.toLowerCase()}`, 'aria-label': `${who}: menu`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    const btn = el('button', { type: 'button', class: `avatar-button${['admin', 'docs', 'log'].includes(st.active) ? ' active' : ''}`, title: `${who} · ${role.toLowerCase()}`, 'aria-label': `${who}: menu`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
       el('span', { class: 'avatar', text: who.charAt(0).toUpperCase() }), icon('chevron-down'));
     btn.addEventListener('click', () => (document.querySelector('.user-menu') ? closeUserMenu() : openUserMenu(btn, st, admin, who, role)));
     return btn;
@@ -436,6 +437,9 @@ const HD = (() => {
     const item = (ic, label, attrs) => el(attrs.href ? 'a' : 'button', { role: 'menuitem', class: 'user-menu-item', ...(attrs.href ? {} : { type: 'button' }), ...attrs }, icon(ic), el('span', { text: label }));
     const menu = el('div', { class: 'user-menu', role: 'menu', 'aria-label': who },
       el('div', { class: 'user-menu-head' }, el('span', { class: 'avatar', text: who.charAt(0).toUpperCase() }), el('span', null, el('strong', { text: who }), el('small', { text: role }))),
+      item('book-open', 'Docs', { href: '/docs', 'data-act': 'docs', 'aria-current': st.active === 'docs' ? 'page' : null }),
+      st.admin ? item('list', 'Log', { href: '/log', 'data-act': 'log', 'aria-current': st.active === 'log' ? 'page' : null }) : null,
+      el('hr'),
       item('settings', 'Admin', { href: admin.href, 'data-act': 'admin' }),
       item('palette', 'Look on this device', { 'data-act': 'look', onclick: () => { closeUserMenu(); openLook(btn); } }),
       item('file-text', 'User guide (PDF)', { href: '/guide.pdf', target: '_blank', rel: 'noopener', 'data-act': 'guide' }),
