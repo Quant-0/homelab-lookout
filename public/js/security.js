@@ -9,6 +9,11 @@ const RANGES = ['24h', '7d', '30d', '1y'];
 const range = () => (RANGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : '24h');
 const KIND = { ips: 'Intrusion prevention', firewall: 'Firewall rule' };
 
+let mapBox = null;
+const mapView = {}; // the zoom, kept when the data is reloaded
+// an address: click for who owns it and what was seen from it
+const ipButton = (ip) => el('button', { type: 'button', class: 'linklike num', title: `About ${ip}`, onclick: () => NetSec.ipDrawer(ip, mapBox) }, ip);
+
 const bars = (rows, label, value) => {
   const max = Math.max(1, ...rows.map(value));
   return rows.length ? el('div', { class: 'energy-devices' }, rows.map((r) => {
@@ -37,19 +42,20 @@ function render(r) {
   $('sec-inside').replaceChildren(...(inside.length ? [el('div', { class: 'callout critical' },
     el('b', null, HD.icon('octagon-alert'), 'From inside your network'),
     el('span', { class: 'small', text: 'These machines reached out to something an intrusion prevention signature knows as bad. Look at them first.' }),
-    el('ul', { class: 'small' }, inside.slice(0, 8).map((x) => el('li', { text: `${fmt.time(x.t)} · ${x.client || x.src} → ${x.dst || '?'}${x.dport ? `:${x.dport}` : ''}${x.cc ? ` (${NetSec.name(x.cc)})` : ''} · ${x.sig || ''}` }))))] : []));
+    el('ul', { class: 'small' }, inside.slice(0, 8).map((x) => el('li', null, `${fmt.time(x.t)} · ${x.client || x.src} → `, x.dst ? ipButton(x.dst) : '?', `${x.dport ? `:${x.dport}` : ''}${x.cc ? ` (${NetSec.name(x.cc)})` : ''} · ${x.sig || ''}`))))] : []));
   const tile = (label, value, detail) => el('div', { class: 'tile' }, el('div', { class: 'label', text: label }), el('div', { class: 'value num', text: fmt.n(value) }), detail ? el('div', { class: 'detail', text: detail }) : '');
   $('sec-tiles').replaceChildren(
     tile('Blocked', s.total, NetSec.RANGE_NAMES[s.range]),
     tile('Intrusion prevention', s.ips, 'Signatures (IPS)'),
     tile('Firewall rules', s.firewall, 'Rules with logging on'),
     tile('Countries', s.countries.length, s.unknown ? `${fmt.n(s.unknown)} from an unknown place` : 'Where from'));
-  $('sec-map').replaceChildren(NetSec.map(s, { onCountry: (cc) => {
+  mapBox = NetSec.map(s, { zoom: mapView, onCountry: (cc) => {
     const row = document.querySelector(`#sec-countries [data-cc="${cc}"]`);
     row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     row?.classList.add('flash');
     setTimeout(() => row?.classList.remove('flash'), 1500);
-  } }));
+  } });
+  $('sec-map').replaceChildren(mapBox);
   $('sec-credit').textContent = [r.credit, s.geo === 'city' ? 'Cities are approximate.' : null].filter(Boolean).join(' · ');
   NetSec.loadWorld().catch(() => {}).finally(() => {
     $('sec-countries').replaceChildren(bars(s.countries.slice(0, 40), (c) => `${c.cc} · ${NetSec.name(c.cc)}`, (c) => c.n));
@@ -63,7 +69,7 @@ function render(r) {
       el('td', { class: 'num', text: fmt.time(x.t) }),
       el('td', { text: KIND[x.kind] || x.kind }),
       el('td', { text: x.dir === 'in' ? 'In' : x.dir === 'out' ? 'Out' : '–' }),
-      el('td', { class: 'num', text: x.remote || '–' }),
+      el('td', { class: 'num' }, x.remote ? ipButton(x.remote) : '–'),
       el('td', { text: [x.city, x.cc ? NetSec.name(x.cc) : null].filter(Boolean).join(', ') || '–' }),
       el('td', { class: 'num', text: x.dport ? `${x.dport}${x.proto ? `/${x.proto.toLowerCase()}` : ''}` : '–' }),
       el('td', { text: x.sig || '–' }),

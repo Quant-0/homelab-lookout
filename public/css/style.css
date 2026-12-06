@@ -2681,3 +2681,29 @@ div.claude-tile { cursor: default; }
   .ns-flow.dash, .ns-home-pulse { animation: none; }
   .ns-flow.dash { stroke-dasharray: none; opacity: 0.5; }
 }
+
+.netsec-sample pre { max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 11.5px; padding: 8px; border-radius: var(--r-sm); background: var(--surface-2); }
+
+/* zooming the map (the Security page), and an address to click */
+.ns-land, .ns-flow.base { vector-effect: non-scaling-stroke; }
+.ns-flow.dash { vector-effect: non-scaling-stroke; }
+.ns-zoom { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--r); background: var(--glass); backdrop-filter: blur(8px); }
+.ns-zoom .icon-button { width: 30px; height: 30px; }
+.ns-zoom-level { min-width: 2.6em; padding: 0 4px; font-size: 12px; color: var(--muted); text-align: center; }
+.ns-map:has(.ns-zoom) .ns-svg { cursor: grab; touch-action: none; }
+.ns-map.dragging .ns-svg { cursor: grabbing; }
+.ns-map.zoomed .ns-svg { border-radius: var(--r); }
+.ns-focus { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; animation: ns-pulse 1.6s ease-out 3; transform-box: fill-box; transform-origin: center; }
+button.linklike { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+button.linklike:hover { text-decoration-color: currentColor; }
+.ns-ip .kv { margin: 6px 0 12px; }
+.ns-ip h4 { margin: 14px 0 6px; font-size: 13px; color: var(--text-2); }
+.ns-ip-list { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.ns-ip-list li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--border); }
+.ns-ip-list li span { overflow-wrap: anywhere; }
+.ns-ip-events { margin: 0; padding: 0; list-style: none; }
+.ns-ip-events li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 10px; padding: 4px 0; border-top: 1px solid var(--border); }
+.ns-ip-events li.critical { color: var(--critical-ink); }
+.detail-actions.wrap { flex-wrap: wrap; }
+.ns-ip-h { margin: 20px 0 4px; font-size: 15px; font-weight: 600; text-align: left; }
+.ns-ip .detail-actions { margin-top: 10px; }

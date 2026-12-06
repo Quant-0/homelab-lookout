@@ -42,6 +42,17 @@ The time span (24 hours, 7 days, 30 days, a year), and:
 - The countries, the signatures and rules, and the ports most often hit.
 - The latest events: when, what, in or out, the other end, where it is, the port, the signature or rule, and your machine.
 
+**Zoom the map** with the mouse wheel or two fingers, drag to move it, or use the buttons in its corner (*Whole world* goes back).
+
+**Click an address** (in the latest events, or a machine of yours reaching out) for what is known about it:
+
+- **Who owns it**, from the regional internet registry's record (RDAP, through rdap.org): the owner, the network's name and range, its country, address, the abuse contact to report it to, and when it was registered.
+- Its **name** (reverse DNS) and **where it is**; *Show on the map* zooms there.
+- **What Lookout has seen from it**: how many events and when, the signatures and rules, the ports, and which of your machines were involved.
+- Links to look it up further: AbuseIPDB, GreyNoise, Shodan, VirusTotal and Hurricane Electric's BGP pages (they open those websites, which then see the address).
+
+Asking the registry sends only that address, and only when you click it; the answer is kept for a day.
+
 It needs a login or a remembered device. On a public Home, visitors see the card's numbers and map but not which of your machines did what.
 
 ## Home and the wall

@@ -1467,7 +1467,8 @@ async function loadNetsec(st) {
     el('span', { class: `led ${sy.error ? 'critical' : sy.listening ? 'good' : 'off'}` }), ' ',
     sy.error || (sy.listening ? `Listening on port ${sy.port}${sy.bind && sy.bind !== '0.0.0.0' ? ` at ${sy.bind}` : ''}. ${sy.lastAt ? `Last from ${sy.lastFrom} ${fmt.ago(sy.lastAt)}; ${fmt.n(sy.received)} lines, ${fmt.n(sy.kept)} kept since the start` : 'Nothing received yet'}${sy.refused ? `; ${fmt.n(sy.refused)} refused (not an allowed sender)` : ''}.` : 'Starting…')));
   const a = s.api;
-  $('netsec-api-state').replaceChildren(!c.api.enabled ? '' : el('span', null, el('span', { class: `led ${a.error ? 'critical' : a.at ? 'good' : 'off'}` }), ' ', a.error ? `Last try ${fmt.ago(a.at)}: ${a.error}` : a.at ? `Read ${fmt.ago(a.at)} (${a.via}); ${fmt.n(a.kept)} new since the start` : 'Not read yet'));
+  $('netsec-api-state').replaceChildren(...(!c.api.enabled ? [] : [el('span', null, el('span', { class: `led ${a.error ? 'critical' : a.at ? 'good' : 'off'}` }), ' ', a.error ? `Last try ${fmt.ago(a.at)}: ${a.error}` : a.at ? `Read ${fmt.ago(a.at)} (${a.via}); ${fmt.n(a.kept)} new since the start${a.noAddress ? `; ${fmt.n(a.noAddress)} of the last ${fmt.n(a.rows)} had no address Lookout could find` : ''}` : 'Not read yet'),
+    a.sample?.length ? el('details', { class: 'small netsec-sample' }, el('summary', { text: 'What UniFi sent last (for troubleshooting)' }), el('pre', { text: a.sample.join('\n\n') })) : null].filter(Boolean)));
   const g = s.geo;
   $('netsec-geo-state').replaceChildren(c.geo === 'off' ? 'UniFi still names the country for many events.' : el('span', null,
     el('span', { class: `led ${g.error && !g.kind ? 'critical' : g.kind ? 'good' : 'off'}` }), ' ',

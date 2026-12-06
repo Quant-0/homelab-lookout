@@ -7837,6 +7837,12 @@ async function handleApi(req, res, url, session, viewer = null) {
     const range = SEC_RANGES[url.searchParams.get('range')] ? url.searchParams.get('range') : '24h';
     return sendJson(res, 200, { summary: securitySummary(range, { detail: true }), on: securityOn(), credit: geoDbs.kind ? 'IP geolocation by DB-IP' : null, loggedIn: Boolean(session), viewer: Boolean(viewer), title: config.settings.dashboard.title });
   }
+  const sip = p.match(/^\/api\/security\/ip\/([0-9a-fA-F.:]{3,45})$/);
+  if (sip && m === 'GET') {
+    if (!session && !viewer) return sendError(res, 401, 'Login required');
+    if (!net.isIP(sip[1])) throw new UserError('Not an IP address');
+    return sendJson(res, 200, await securityIpInfo(sip[1]));
+  }
   if (p === '/api/energy/report' && m === 'GET') {
     if (!sees) return sendError(res, 401, 'Login required');
     const period = url.searchParams.get('period') || zoned(Date.now()).month;
@@ -14273,6 +14279,13 @@ function geoOpen(kind) {
   const m = geoDbs.files[0]?.db.meta;
   geoDbs.meta = m ? { built: m.build_epoch ? m.build_epoch * 1000 : null, type: m.database_type || null } : null;
   geoCache.clear();
+  if (geoDbs.files.length) {
+    try {
+      relocateSecurity();
+    } catch (e) {
+      log('Network security: could not place the events kept on the map:', e.message);
+    }
+  }
 }
 async function geoDownload(kind) {
   if (geoDbs.busy) return;
@@ -14576,6 +14589,38 @@ function securityRecord(e, via) {
 }
 const insideThreat = (e) => e.kind === 'ips' && (e.dir === 'out' || (e.src && isPrivateIp(e.src) && e.dst && !isPrivateIp(e.dst)));
 
+// Events kept before the location database was there (the first read takes the last day at once,
+// while it is still downloading), or before cities were chosen: placed now, in the counts too
+function relocateSecurity() {
+  if (!secDb || !geoDbs.files.length) return;
+  const city = config.security.geo === 'city';
+  const rows = secDb.prepare(`SELECT id, t, kind, remote, cc, city FROM events WHERE remote IS NOT NULL AND (cc IS NULL${city ? ' OR city IS NULL' : ''}) LIMIT 20000`).all();
+  const setEv = secDb.prepare('UPDATE events SET cc = ?, city = ?, lat = ?, lon = ? WHERE id = ?');
+  const less = secDb.prepare('UPDATE hourly SET n = n - 1 WHERE hour = ? AND kind = ? AND cc = ? AND city = ?');
+  let moved = 0;
+  secDb.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const g = geoLookup(r.remote);
+      const cc = r.cc || g?.cc || null;
+      const c = city && g?.city && (!r.cc || g.cc === r.cc) ? g.city : r.city || null;
+      if (cc === r.cc && c === r.city) continue;
+      const lat = c ? g.lat : null;
+      const lon = c ? g.lon : null;
+      setEv.run(cc, c, lat, lon, r.id);
+      const hour = Math.floor(r.t / 3600e3) * 3600e3;
+      less.run(hour, r.kind, r.cc || '', r.city || '');
+      secSql.count.run(hour, r.kind, cc || '', c || '', lat, lon);
+      moved++;
+    }
+    secDb.exec('DELETE FROM hourly WHERE n <= 0; COMMIT');
+  } catch (e) {
+    secDb.exec('ROLLBACK');
+    throw e;
+  }
+  if (moved) log(`Network security: ${moved} events kept before were placed on the map`);
+}
+
 // With blocks between your own networks left out: the ones kept before go, from the counts too
 function dropInternal() {
   if (!secDb || config.security.internal) return;
@@ -14754,11 +14799,15 @@ async function pollSecurityApi() {
       }
     }
     let kept = 0;
+    let noAddress = 0;
     for (const row of rows) {
       const e = apiEvent(row);
+      if (e && !e.src && !e.dst) noAddress++;
       if (e && (e.src || e.dst || e.sig) && securityRecord(e, 'api')) kept++;
     }
-    secStats.api = { at: Date.now(), error: null, via, kept: (secStats.api.kept || 0) + kept, until: end };
+    // the last rows as UniFi sent them, for Admin (its format is not documented and may change)
+    const sample = rows.length ? rows.slice(-3).map((r) => JSON.stringify(r, null, 1).slice(0, 2500)) : secStats.api.sample || [];
+    secStats.api = { at: Date.now(), error: null, via, kept: (secStats.api.kept || 0) + kept, until: end, rows: rows.length, noAddress, sample };
   } catch (e) {
     secStats.api = { ...secStats.api, at: Date.now(), error: e.message };
   }
@@ -14805,6 +14854,84 @@ function securityHome() {
   const ip = Object.values(alertState.wan || {}).find((x) => net.isIP(String(x)));
   const g = ip ? geoLookup(ip) : null;
   return g?.cc ? { cc: g.cc, lat: g.lat ?? null, lon: g.lon ?? null, from: 'ip' } : null;
+}
+
+// --- one address: who owns it (the registry's record, RDAP), its name (reverse DNS), where it is,
+// and everything Lookout has kept from it. The registry and DNS answers are kept for a day ---
+const ipInfoCache = new Map(); // ip -> { at, rdap, names }
+let ipLookups = []; // times of the last registry look-ups (at most 30 a minute)
+function rdapSummary(j) {
+  const vcard = (e) => Object.fromEntries((e?.vcardArray?.[1] || []).filter((x) => Array.isArray(x)).map((x) => [x[0], Array.isArray(x[3]) ? x[3].filter(Boolean).join(', ') : x[3]]));
+  const all = [];
+  const walk = (list, depth) => {
+    for (const e of Array.isArray(list) ? list : []) {
+      if (depth > 4 || !e || typeof e !== 'object') continue;
+      all.push(e);
+      walk(e.entities, depth + 1);
+    }
+  };
+  walk(j.entities, 0);
+  const role = (r) => all.find((e) => Array.isArray(e.roles) && e.roles.includes(r));
+  const owner = role('registrant') || role('administrative') || role('technical');
+  const abuse = role('abuse');
+  const text = (v, n = 200) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : null);
+  const cidr = Array.isArray(j.cidr0_cidrs) && j.cidr0_cidrs[0] ? `${j.cidr0_cidrs[0].v4prefix || j.cidr0_cidrs[0].v6prefix}/${j.cidr0_cidrs[0].length}` : null;
+  const ev = (a) => text((Array.isArray(j.events) ? j.events : []).find((e) => e?.eventAction === a)?.eventDate, 40);
+  const descr = (Array.isArray(j.remarks) ? j.remarks : []).flatMap((r) => (Array.isArray(r?.description) ? r.description : [])).map((x) => text(x, 160)).filter(Boolean).slice(0, 3);
+  const regHost = (() => {
+    try {
+      return new URL((Array.isArray(j.links) ? j.links : []).find((l) => l?.rel === 'self')?.href || j.port43 && `https://${j.port43}` || '').hostname || null;
+    } catch {
+      return null;
+    }
+  })();
+  return {
+    network: text(j.name, 100), handle: text(j.handle, 100), owner: text(vcard(owner).fn, 160), ownerHandle: text(owner?.handle, 60),
+    kind: text(vcard(owner).kind, 40), address: text(vcard(owner).adr, 200), abuse: text(vcard(abuse).email, 120) || text(vcard(owner).email, 120),
+    country: /^[A-Za-z]{2}$/.test(j.country || '') ? j.country.toUpperCase() : null,
+    range: cidr || (j.startAddress && j.endAddress ? `${text(j.startAddress, 45)} – ${text(j.endAddress, 45)}` : null),
+    registered: ev('registration'), changed: ev('last changed'), remarks: descr, registry: regHost,
+  };
+}
+async function securityIpInfo(ip, { lookup = true } = {}) {
+  const priv = isPrivateIp(ip);
+  const g = priv ? null : geoLookup(ip);
+  let cached = ipInfoCache.get(ip);
+  if (cached && Date.now() - cached.at > 864e5) cached = null;
+  if (!cached && !priv && lookup) {
+    const now = Date.now();
+    ipLookups = ipLookups.filter((t) => now - t < 60e3);
+    let rdap = null;
+    let rdapError = null;
+    if (ipLookups.length >= 30) rdapError = 'Too many look-ups just now; try again in a minute';
+    else {
+      ipLookups.push(now);
+      try {
+        const r = await fetchPublic(`${RDAP_BASE}/ip/${encodeURIComponent(ip)}`, { accept: 'application/rdap+json, application/json', maxBytes: 512 << 10, agent: 'homelab-lookout (IP owner look-up)' });
+        rdap = rdapSummary(JSON.parse(r.body.toString('utf8')));
+      } catch (e) {
+        rdapError = e instanceof UserError ? e.message : 'The registry did not answer';
+      }
+    }
+    const names = await Promise.race([dns.promises.reverse(ip).catch(() => []), new Promise((r) => setTimeout(() => r([]), 3000))]);
+    cached = { at: now, rdap, rdapError, names: names.slice(0, 4).map((n) => String(n).slice(0, 200)) };
+    if (!rdapError) ipInfoCache.set(ip, cached);
+    if (ipInfoCache.size > 500) ipInfoCache.delete(ipInfoCache.keys().next().value);
+  }
+  const q = (sql, ...a) => (secDb ? secDb.prepare(sql).all(...a) : []);
+  // without the database: where the events kept say it is (UniFi's own region)
+  const kept = g?.cc ? null : q('SELECT cc, city, lat, lon FROM events WHERE remote = ? AND cc IS NOT NULL ORDER BY city IS NULL LIMIT 1', ip)[0];
+  const geo = g?.cc ? { cc: g.cc, city: g.city, lat: g.lat, lon: g.lon } : kept ? { cc: kept.cc, city: kept.city, lat: kept.lat ?? null, lon: kept.lon ?? null } : null;
+  const seen = q("SELECT count(*) n, min(t) first, max(t) last, sum(kind = 'ips') ips, sum(kind = 'firewall') fw, sum(dir = 'out') outs FROM events WHERE remote = ? OR src = ? OR dst = ?", ip, ip, ip)[0] || {};
+  return {
+    ip, private: priv, geo,
+    owner: cached?.rdap || null, ownerError: cached?.rdapError || null, names: cached?.names || [],
+    seen: { n: Number(seen.n || 0), first: seen.first || null, last: seen.last || null, ips: Number(seen.ips || 0), firewall: Number(seen.fw || 0), out: Number(seen.outs || 0), keptDays: config.security.keepEventsDays },
+    signatures: q('SELECT sig, count(*) n, max(risk) risk FROM events WHERE (remote = ? OR src = ?) AND sig IS NOT NULL GROUP BY sig ORDER BY n DESC LIMIT 8', ip, ip),
+    ports: q('SELECT dport, proto, count(*) n FROM events WHERE (remote = ? OR src = ?) AND dport IS NOT NULL GROUP BY dport, proto ORDER BY n DESC LIMIT 8', ip, ip),
+    targets: q('SELECT coalesce(client, CASE WHEN dir = \'out\' THEN src ELSE dst END) who, count(*) n FROM events WHERE remote = ? GROUP BY who ORDER BY n DESC LIMIT 8', ip).filter((x) => x.who),
+    events: q('SELECT t, kind, action, dir, dport, proto, sig, client, risk FROM events WHERE remote = ? OR src = ? OR dst = ? ORDER BY t DESC LIMIT 20', ip, ip, ip),
+  };
 }
 
 // --- for the pages ---
@@ -14856,7 +14983,7 @@ function securityAdminState() {
     settings: s,
     sqlite: Boolean(sqlite),
     syslog: { ...secStats.syslog, port: s.syslog.port },
-    api: { at: secStats.api.at, error: secStats.api.error, via: secStats.api.via, kept: secStats.api.kept },
+    api: { at: secStats.api.at, error: secStats.api.error, via: secStats.api.via, kept: secStats.api.kept, rows: secStats.api.rows ?? null, noAddress: secStats.api.noAddress ?? 0, sample: secStats.api.sample || [] },
     geo: { kind: geoDbs.kind, from: geoDbs.from, at: geoDbs.at, built: geoDbs.meta?.built || null, error: geoDbs.error, busy: geoDbs.busy, mirror: Boolean(geoDbs.mirror) },
     storage: securityStorage(),
     home: securityHome(),
