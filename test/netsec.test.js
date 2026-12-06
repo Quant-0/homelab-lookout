@@ -100,6 +100,8 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
     cef({ src: '198.51.100.7', dst: '192.168.1.10', dpt: 3389, proto: 'TCP', act: 'blocked', UNIFIdirection: 'incoming', UNIFIsrcRegion: 'CN', UNIFIpolicyType: 'IDS/IPS', UNIFIipsSignature: 'ET SCAN RDP probe', UNIFIutcTime: iso(2000) }),
     // a firewall rule with logging on (the older iptables line)
     '<4>Dec  6 10:16:14 UDM-Pro kernel: [WAN_IN-D-2000] DESCR="Block bad countries" IN=eth8 OUT=br0 MAC=00:11 SRC=81.9.9.9 DST=192.168.1.20 LEN=60 TOS=0x00 PROTO=TCP SPT=40000 DPT=8080 WINDOW=1024',
+    // one of your own networks to another (IoT VLAN to LAN): not for the map
+    '<4>Dec  6 10:16:14 UDM-Pro kernel: [LAN_IN-D-2001] DESCR="Block IoT to LAN" IN=br10 OUT=br0 SRC=192.168.10.5 DST=192.168.1.10 PROTO=TCP SPT=40001 DPT=445',
     // allowed traffic and other noise: not kept
     '<4>Dec  6 10:16:15 UDM-Pro kernel: [LAN_LOCAL-A-4000] DESCR="Allow DNS" IN=br0 OUT= SRC=192.168.1.30 DST=192.168.1.1 PROTO=UDP SPT=5353 DPT=53',
     '<14>Dec  6 10:16:16 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.0.162|400|WiFi Client Connected|1|UNIFIcategory=Monitoring UNIFIclientAlias=phone msg=connected',
@@ -137,7 +139,7 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: true, hostId }, geo: 'country', keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
   ok(r.status === 200, `the API switched on ${r.json?.error || ''}`);
   const api = await until(async () => { const x = (await req('GET', '/api/admin/security')).json.api; return (x.at && x) || null; });
-  ok(api && !api.error && api.via === 'system log' && api.kept === 1, `read from the v2 system log, the old list being gone (${JSON.stringify(api)})`);
+  ok(api && !api.error && api.via === 'system log' && api.kept === 1, `read from the v2 system log, the old list being gone; the block between your own VLANs left out (${JSON.stringify(api)})`);
   const s2 = (await req('GET', '/api/security?range=7d')).json.summary;
   const home = await until(async () => (await req('GET', '/api/security')).json.summary.home);
   ok(home && home.cc === 'NO' && home.from === 'ip', `where you are, from the public IP the console reports (${JSON.stringify(home)})`);
@@ -164,6 +166,18 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   await sleep(400);
   const a3 = (await req('GET', '/api/admin/security')).json;
   ok(a3.syslog.refused >= 1 && (await req('GET', '/api/security')).json.summary.total === 7, 'a line from anyone else is refused');
+
+  // blocks between your own networks, when asked for, and tidied away again when not
+  r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: false }, geo: 'city', internal: true, keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
+  ok(r.json.settings.internal === true, 'blocks between my own networks: on');
+  await sleep(300);
+  const before = (await req('GET', '/api/security')).json.summary.total;
+  await sendUdp('<4>Dec  6 10:17:14 UDM-Pro kernel: [LAN_IN-D-2001] DESCR="Block IoT to LAN" IN=br10 OUT=br0 SRC=192.168.10.6 DST=192.168.1.10 PROTO=TCP SPT=40002 DPT=445');
+  const withIt = await until(async () => { const x = (await req('GET', '/api/security')).json.summary; return x.total === before + 1 && x; });
+  ok(withIt && withIt.unknown >= 1 && withIt.recent.some((e) => /IoT/.test(e.sig)), 'kept, counted with no place on the map');
+  r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: false }, geo: 'city', internal: false, keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
+  const after = (await req('GET', '/api/security')).json.summary;
+  ok(after.total === before && !after.recent.some((e) => /IoT/.test(e.sig)), 'switched off: the one kept is tidied away, from the counts too');
 
   // the time kept, and deleting it all
   r = await req('POST', '/api/admin/security/clear', {});

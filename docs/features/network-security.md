@@ -11,6 +11,8 @@ Switch it on in **Admin → Devices → Network security**. The UniFi connection
 | **The UniFi console** | The IPS events, read every 5 minutes from the console you already added in Devices (the system log on Network 10 and newer) | Tick it and choose the console. The same read-only local account is enough |
 | **Syslog from the gateway** | Every IPS event and every firewall rule that has logging on, the moment it happens, with the client's name and UniFi's own country for the address | In UniFi Network: **Settings → CyberSecure → Traffic Logging → Activity Logging (Syslog) → SIEM Server**, with this server's address and the port chosen here (5514 by default, UDP and TCP). For a firewall rule, switch on *Syslog Logging* in the rule |
 
+Blocks between your own networks (one VLAN to another, both ends private addresses) are left out: they have no place on the map. Tick *Also count blocks between my own networks* to keep them; unticking it again tidies away the ones kept.
+
 Syslog is only accepted from private addresses, or only from the addresses and ranges you list (such as the gateway's, `192.168.1.1`). Lookout keeps the blocked and flagged events only, never allowed traffic. In Docker on the host's network (as in the compose file) the port needs nothing more; otherwise publish it (`5514:5514/udp`). Behind a reverse proxy on `127.0.0.1`, syslog listens on every address (set `SYSLOG_HOST` to choose one).
 
 ## Where addresses are

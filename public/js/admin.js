@@ -1450,6 +1450,7 @@ async function loadNetsec(st) {
     f.apiEnabled.checked = c.api.enabled;
     f.geo.value = c.geo;
     f.home.value = c.home || '';
+    f.internal.checked = c.internal === true;
     f.keepEventsDays.value = c.keepEventsDays;
     f.keepCountsDays.value = c.keepCountsDays;
     f.insideAlert.checked = c.insideAlert;
@@ -1492,7 +1493,7 @@ $('netsec-form').addEventListener('submit', async (e) => {
     const r = await api('PUT', '/api/admin/security', {
       syslog: { enabled: f.syslogEnabled.checked, port: Number(f.port.value), allow: f.allow.value },
       api: { enabled: f.apiEnabled.checked, hostId: f.hostId.value || null },
-      geo: f.geo.value, home: f.home.value, keepEventsDays: Number(f.keepEventsDays.value), keepCountsDays: Number(f.keepCountsDays.value), insideAlert: f.insideAlert.checked,
+      geo: f.geo.value, home: f.home.value, internal: f.internal.checked, keepEventsDays: Number(f.keepEventsDays.value), keepCountsDays: Number(f.keepCountsDays.value), insideAlert: f.insideAlert.checked,
     });
     await loadNetsec(r);
     $('netsec-msg').textContent = 'Saved';

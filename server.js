@@ -14100,7 +14100,7 @@ function metricsSetup(t, token, req) {
 
 const SECURITY_DB = path.join(DATA_DIR, 'security.db');
 const GEO_DIR = path.join(DATA_DIR, 'geo');
-const DEFAULT_SECURITY = { syslog: { enabled: false, port: 5514, allow: [] }, api: { enabled: false, hostId: null }, geo: 'country', home: '', keepEventsDays: 7, keepCountsDays: 365, insideAlert: true };
+const DEFAULT_SECURITY = { syslog: { enabled: false, port: 5514, allow: [] }, api: { enabled: false, hostId: null }, geo: 'country', home: '', internal: false, keepEventsDays: 7, keepCountsDays: 365, insideAlert: true };
 // where you are on the map, set by hand: a country code (NO) or a latitude and longitude (59.91, 10.75)
 const SEC_HOME = /^(?:[A-Z]{2}|-?\d{1,2}(?:\.\d+)?,\s*-?\d{1,3}(?:\.\d+)?)$/;
 const SEC_GEO = ['off', 'country', 'city'];
@@ -14119,6 +14119,7 @@ function normalizeSecurity(raw) {
     api: { enabled: r.api?.enabled === true, hostId: UUID.test(r.api?.hostId || '') ? r.api.hostId : null },
     geo: SEC_GEO.includes(r.geo) ? r.geo : 'country',
     home: typeof r.home === 'string' && SEC_HOME.test(r.home.trim()) ? r.home.trim() : '',
+    internal: r.internal === true, // blocks between your own networks (VLANs) too
     keepEventsDays: n(r.keepEventsDays, 1, 90, 7),
     keepCountsDays: n(r.keepCountsDays, 7, 1095, 365),
     insideAlert: r.insideAlert !== false,
@@ -14555,8 +14556,11 @@ function openSecurityDb() {
 }
 
 // one event: where the other end is, then kept (once: the same event from syslog and the API counts once)
+// both ends your own (one VLAN to another): nothing for the map
+const internalOnly = (e) => Boolean(e.src && e.dst && isPrivateIp(e.src) && isPrivateIp(e.dst));
 function securityRecord(e, via) {
   if (!secDb) return false;
+  if (!config.security.internal && internalOnly(e)) return false;
   const remote = e.dir === 'out' ? e.dst || null : e.dir === 'in' ? e.src || null : [e.src, e.dst].find((ip) => ip && !isPrivateIp(ip)) || null;
   const regionCc = e.dir === 'out' ? e.dstCc : e.srcCc || e.dstCc;
   const g = remote ? geoLookup(remote) : null;
@@ -14571,6 +14575,27 @@ function securityRecord(e, via) {
   return true;
 }
 const insideThreat = (e) => e.kind === 'ips' && (e.dir === 'out' || (e.src && isPrivateIp(e.src) && e.dst && !isPrivateIp(e.dst)));
+
+// With blocks between your own networks left out: the ones kept before go, from the counts too
+function dropInternal() {
+  if (!secDb || config.security.internal) return;
+  const rows = secDb.prepare('SELECT id, t, kind, src, dst, cc, city FROM events WHERE remote IS NULL AND src IS NOT NULL AND dst IS NOT NULL').all().filter(internalOnly);
+  if (!rows.length) return;
+  const less = secDb.prepare('UPDATE hourly SET n = n - 1 WHERE hour = ? AND kind = ? AND cc = ? AND city = ?');
+  const del = secDb.prepare('DELETE FROM events WHERE id = ?');
+  secDb.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      less.run(Math.floor(r.t / 3600e3) * 3600e3, r.kind, r.cc || '', r.city || '');
+      del.run(r.id);
+    }
+    secDb.exec('DELETE FROM hourly WHERE n <= 0; COMMIT');
+  } catch (e) {
+    secDb.exec('ROLLBACK');
+    throw e;
+  }
+  log(`Network security: ${rows.length} blocks between your own networks left out`);
+}
 
 function pruneSecurity() {
   if (!secDb) return;
@@ -14754,6 +14779,11 @@ function scheduleSecurity() {
   if (!securityOn()) return geoOpen('none'); // nothing downloaded or read while it is off
   scheduleGeo();
   pruneSecurity();
+  try {
+    dropInternal();
+  } catch (e) {
+    log('Network security: could not tidy away internal blocks:', e.message);
+  }
   const t1 = setInterval(pruneSecurity, 3600e3);
   const t2 = setInterval(() => pollSecurityApi().catch(() => {}), 5 * 60e3);
   const t3 = setInterval(() => config.security.geo !== 'off' && Date.now() - geoDbs.at > 30 * 864e5 && geoDownload(config.security.geo).catch(() => {}), 24 * 3600e3);
