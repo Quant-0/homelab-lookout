@@ -139,6 +139,7 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: true, hostId }, geo: 'country', keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
   ok(r.status === 200, `the API switched on ${r.json?.error || ''}`);
   const api = await until(async () => { const x = (await req('GET', '/api/admin/security')).json.api; return (x.at && x) || null; });
+  ok(api && api.rows === 2 && api.sample.length === 2 && /THREAT_BLOCKED/.test(api.sample.join()), 'Admin has what UniFi sent, for troubleshooting');
   ok(api && !api.error && api.via === 'system log' && api.kept === 1, `read from the v2 system log, the old list being gone; the block between your own VLANs left out (${JSON.stringify(api)})`);
   const s2 = (await req('GET', '/api/security?range=7d')).json.summary;
   const home = await until(async () => (await req('GET', '/api/security')).json.summary.home);

@@ -14754,11 +14754,15 @@ async function pollSecurityApi() {
       }
     }
     let kept = 0;
+    let noAddress = 0;
     for (const row of rows) {
       const e = apiEvent(row);
+      if (e && !e.src && !e.dst) noAddress++;
       if (e && (e.src || e.dst || e.sig) && securityRecord(e, 'api')) kept++;
     }
-    secStats.api = { at: Date.now(), error: null, via, kept: (secStats.api.kept || 0) + kept, until: end };
+    // the last rows as UniFi sent them, for Admin (its format is not documented and may change)
+    const sample = rows.length ? rows.slice(-3).map((r) => JSON.stringify(r, null, 1).slice(0, 2500)) : secStats.api.sample || [];
+    secStats.api = { at: Date.now(), error: null, via, kept: (secStats.api.kept || 0) + kept, until: end, rows: rows.length, noAddress, sample };
   } catch (e) {
     secStats.api = { ...secStats.api, at: Date.now(), error: e.message };
   }
@@ -14856,7 +14860,7 @@ function securityAdminState() {
     settings: s,
     sqlite: Boolean(sqlite),
     syslog: { ...secStats.syslog, port: s.syslog.port },
-    api: { at: secStats.api.at, error: secStats.api.error, via: secStats.api.via, kept: secStats.api.kept },
+    api: { at: secStats.api.at, error: secStats.api.error, via: secStats.api.via, kept: secStats.api.kept, rows: secStats.api.rows ?? null, noAddress: secStats.api.noAddress ?? 0, sample: secStats.api.sample || [] },
     geo: { kind: geoDbs.kind, from: geoDbs.from, at: geoDbs.at, built: geoDbs.meta?.built || null, error: geoDbs.error, busy: geoDbs.busy, mirror: Boolean(geoDbs.mirror) },
     storage: securityStorage(),
     home: securityHome(),

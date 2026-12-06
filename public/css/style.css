@@ -2681,3 +2681,5 @@ div.claude-tile { cursor: default; }
   .ns-flow.dash, .ns-home-pulse { animation: none; }
   .ns-flow.dash { stroke-dasharray: none; opacity: 0.5; }
 }
+
+.netsec-sample pre { max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 11.5px; padding: 8px; border-radius: var(--r-sm); background: var(--surface-2); }
