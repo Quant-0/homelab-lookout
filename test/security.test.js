@@ -67,10 +67,11 @@ const patterned = {
   agents: [['PUT', `/api/admin/agents/${U}`], ['DELETE', `/api/admin/agents/${U}`], ['POST', `/api/admin/agents/${U}/token`]],
   wallLayouts: [['DELETE', '/api/admin/wall/kitchen']],
   climateSources: [['PUT', `/api/admin/climate/sources/${U}`], ['DELETE', `/api/admin/climate/sources/${U}`], ['POST', `/api/admin/climate/sources/${U}/pair`], ['POST', `/api/admin/climate/sources/${U}/test`]],
+  securityIp: [['GET', '/api/security/ip/81.2.3.4']],
   claudeReporters: [['PUT', `/api/admin/claude/reporters/${U}`], ['DELETE', `/api/admin/claude/reporters/${U}`], ['POST', `/api/admin/claude/reporters/${U}/token`]],
 };
 const ROUTES = [...fixed, ...Object.values(patterned).flat()];
-const VIEWER_OK = new Set(['GET /api/dashboard', 'GET /api/services', 'GET /api/vms', 'GET /api/energy/report', 'GET /api/report', 'GET /api/energy/export', 'GET /api/history', 'GET /api/session', 'GET /api/docs', 'GET /api/updates', 'GET /api/security', 'POST /api/logout']);
+const VIEWER_OK = new Set(['GET /api/dashboard', 'GET /api/services', 'GET /api/vms', 'GET /api/energy/report', 'GET /api/report', 'GET /api/energy/export', 'GET /api/history', 'GET /api/session', 'GET /api/docs', 'GET /api/updates', 'GET /api/security', 'GET /api/security/ip/81.2.3.4', 'POST /api/logout']);
 // open to everyone: signing in (password or passkey) and the status page
 const OPEN = new Set(['/api/login', '/api/setup', '/api/status', '/api/passkey', '/api/passkey/options', '/api/passkey/login']);
 const bodyFor = (m) => (m === 'GET' ? undefined : {});

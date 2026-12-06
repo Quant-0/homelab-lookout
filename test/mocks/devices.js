@@ -140,6 +140,10 @@ const server = https.createServer(opts, (req, res) => {
   // a registry record (RDAP) for the public IP and a logo image to fetch (provider logo tests)
   if (u.startsWith('/rdap/ip/')) {
     res.setHeader('Content-Type', 'application/rdap+json');
+    if (u === '/rdap/ip/81.2.3.4') return res.end(R({ objectClassName: 'ip network', handle: 'RU-BADHOST-20240101', name: 'BADHOST-NET', startAddress: '81.2.0.0', endAddress: '81.2.255.255', cidr0_cidrs: [{ v4prefix: '81.2.0.0', length: 16 }], country: 'RU',
+      remarks: [{ description: ['Bulletproof hosting'] }], events: [{ eventAction: 'registration', eventDate: '2024-01-01T00:00:00Z' }, { eventAction: 'last changed', eventDate: '2026-05-01T00:00:00Z' }], links: [{ rel: 'self', href: 'https://rdap.db.ripe.net/ip/81.2.3.4' }],
+      entities: [{ handle: 'BH1-RIPE', roles: ['registrant'], vcardArray: ['vcard', [['version', {}, 'text', '4.0'], ['fn', {}, 'text', 'Bad Host LLC'], ['kind', {}, 'text', 'org'], ['adr', { label: 'Moscow' }, 'text', ['', '', 'Street 1', 'Moscow', '', '', 'RU']]]],
+        entities: [{ roles: ['abuse'], vcardArray: ['vcard', [['email', {}, 'text', 'abuse@badhost.invalid']]] }] }] }));
     return res.end(R({ objectClassName: 'ip network', country: 'NO', entities: [{ roles: ['registrant'], vcardArray: ['vcard', [['fn', {}, 'text', 'Fiberlink AS'], ['email', {}, 'text', 'noc@fiberlink.invalid']]], entities: [{ roles: ['abuse'], vcardArray: ['vcard', [['email', {}, 'text', 'abuse@fiberlink.invalid']]] }] }, { roles: ['registry'], links: [{ href: 'https://rdap.db.ripe.net/entity/RIPE' }] }] }));
   }
   if (u === '/logo.png') { res.setHeader('Content-Type', 'image/png'); return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')); }

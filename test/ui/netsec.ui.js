@@ -71,6 +71,34 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   await page.mouse.move(0, 0);
   await page.waitForTimeout(900);
   await page.locator('#sec-map').screenshot({ path: `${S}/netsec-map.png` });
+  // zoom: the buttons, the wheel, and back
+  const vb = () => page.getAttribute('#sec-map svg.ns-svg', 'viewBox');
+  const whole = await vb();
+  await page.click('#sec-map .ns-zoom button[aria-label="Zoom in"]');
+  const zin = await vb();
+  check(zin !== whole && Number(zin.split(' ')[2]) < 1000 && /1\.6×/.test(await page.textContent('#sec-map .ns-zoom-level')), `Zoom in (${whole} → ${zin})`);
+  const box = await page.locator('#sec-map svg.ns-svg').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.3);
+  await page.mouse.wheel(0, -400);
+  check(Number((await vb()).split(' ')[2]) < Number(zin.split(' ')[2]), 'the wheel zooms where the pointer is');
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  const before = await vb();
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.45, { steps: 5 });
+  await page.mouse.up();
+  check((await vb()) !== before, 'dragging moves the map');
+  await page.screenshot({ path: `${S}/netsec-zoom.png` });
+  await page.click('#sec-map .ns-zoom button[aria-label="Whole world"]');
+  check((await vb()) === whole, 'Whole world goes back');
+  // an address: who owns it, and back to the map
+  await page.locator('#sec-recent button.linklike', { hasText: '81.2.3.4' }).click();
+  await page.waitForSelector('dialog.drawer[open] .ns-ip .kv');
+  const ipt = await page.textContent('dialog.drawer .ns-ip');
+  check(/Bad Host LLC/.test(ipt) && /81\.2\.0\.0\/16/.test(ipt) && /abuse@badhost\.invalid/.test(ipt) && /ET SCAN Potential SSH Scan/.test(ipt) && /AbuseIPDB/.test(ipt), 'clicking an address: its owner, range, abuse contact, what it did and links to look further');
+  await page.screenshot({ path: `${S}/netsec-ip.png` });
+  await page.click('dialog.drawer button:has-text("Show on the map")');
+  await page.waitForTimeout(400);
+  check(Number((await vb()).split(' ')[2]) < 1000, 'Show on the map zooms to it');
   await page.click('#sec-range button[data-range="30d"]');
   await page.waitForFunction(() => location.hash === '#30d' && document.querySelector('#sec-range [data-range="30d"]').getAttribute('aria-pressed') === 'true');
   check(/kept for 7 days/.test(await page.textContent('#sec-kept')), '30 days: it says each event is kept for 7');

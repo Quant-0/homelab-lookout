@@ -121,6 +121,14 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   const adm = (await req('GET', '/api/admin/security')).json;
   ok(adm.syslog.received >= 8 && adm.syslog.kept === 4 && adm.syslog.lastFrom === '127.0.0.1', `the syslog state (${adm.syslog.received} lines, ${adm.syslog.kept} kept)`);
 
+  // one address: who owns it, and what was seen from it
+  let ipi = (await req('GET', '/api/security/ip/81.2.3.4')).json;
+  ok(ipi.owner?.owner === 'Bad Host LLC' && ipi.owner.network === 'BADHOST-NET' && ipi.owner.range === '81.2.0.0/16' && ipi.owner.abuse === 'abuse@badhost.invalid' && ipi.owner.country === 'RU' && ipi.owner.registry === 'rdap.db.ripe.net', `who owns it, from the registry (${JSON.stringify(ipi.owner)})`);
+  ok(ipi.geo?.cc === 'RU' && ipi.seen.n === 1 && ipi.seen.ips === 1 && ipi.signatures[0]?.sig === 'ET SCAN Potential SSH Scan' && ipi.ports[0]?.dport === 22 && ipi.targets[0]?.who === '192.168.1.10', 'where it is and what was seen from it');
+  ipi = (await req('GET', '/api/security/ip/192.168.1.50')).json;
+  ok(ipi.private && ipi.owner === null && ipi.seen.out === 1, 'one of your own: no registry asked');
+  ok((await req('GET', '/api/security/ip/not-an-ip')).status === 404 && (await req('GET', '/api/security/ip/1.2.3.999')).status === 400, 'only addresses');
+
   // Home, Needs you, and the alert
   const dash = (await req('GET', '/api/dashboard')).json;
   ok(dash.security?.total === 4 && dash.security.countries.length === 3, 'a card on Home');
