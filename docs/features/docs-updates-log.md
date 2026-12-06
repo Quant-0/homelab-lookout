@@ -2,6 +2,8 @@
 
 ## Docs
 
+**Docs** and **Log** are in the menu on your avatar (top right); on a phone, under **More**.
+
 ![The server sheet for atlas](../guide/img/docs.png)
 
 Your documentation, edited in place:

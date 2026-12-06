@@ -30,7 +30,12 @@ const check = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) p
   // --- dashboard tabs ---
   await page.reload();
   await page.waitForSelector('.sidebar .nav-list a');
-  check((await page.$$eval('.sidebar .nav-list .label', (a) => a.map((x) => x.textContent))).join() === 'Home,Rack,Services,VMs,Energy,Report,Security,Docs,Updates,Log', 'the top bar shows Home · Rack · Services · VMs · Energy · Report · Security · Docs · Updates · Log (admin)');
+  check((await page.$$eval('.sidebar .nav-list .label', (a) => a.map((x) => x.textContent))).join() === 'Home,Rack,Services,VMs,Energy,Report,Security,Updates', 'the top bar shows Home · Rack · Services · VMs · Energy · Report · Security · Updates (admin)');
+  await page.click('.avatar-button');
+  check((await page.$$eval('.user-menu .user-menu-item span', (a) => a.map((x) => x.textContent))).join() === 'Docs,Log,Admin,Look on this device,User guide (PDF),Log out', 'Docs and Log are in the menu on the avatar');
+  await page.click('.user-menu [data-act="docs"]');
+  await page.waitForURL(/\/docs/);
+  check(await page.waitForSelector('.avatar-button.active', { timeout: 5000 }).then(() => true, () => false), 'and on Docs the avatar is marked');
 
   // --- admin: add Jellyfin through the form ---
   await page.goto(B + '/admin#services');
