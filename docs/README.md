@@ -18,6 +18,7 @@ Start with **Getting started**, then read about the features you use. Every page
 - [VMs and containers](features/vms-and-containers.md): Proxmox guests, backups, Docker and Portainer
 - [Linux agents](features/linux-agents.md): what Proxmox can't see from outside
 - [Climate sensors](features/climate.md): temperature, humidity and thermostats from Hue, Home Assistant, Shelly and Zigbee2MQTT
+- [Network security](features/network-security.md): what the UniFi gateway blocks, on a world map, from syslog or the console
 - [Claude usage](features/claude.md): Claude Code tokens and plan limits, an API organization's cost, Claude's status
 - [Alerts and incidents](features/alerts.md): channels, push, webhooks, acknowledging
 - [Check-ins and maintenance](features/checkins-and-maintenance.md)

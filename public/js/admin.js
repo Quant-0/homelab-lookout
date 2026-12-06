@@ -1410,6 +1410,104 @@ $('climate-add').addEventListener('change', (ev) => {
   ev.target.value = '';
   if (t) openClimateSource(null, t);
 });
+// ---------------------------------------------------------------------------
+// Network security: syslog from the gateway, the UniFi console, where addresses are, how long kept
+
+let netsecState = null;
+const bytesText = (b) => (b >= 1e9 ? `${fmt.n(b / 1e9, 1)} GB` : b >= 1e6 ? `${fmt.n(b / 1e6, b >= 1e8 ? 0 : 1)} MB` : `${fmt.n(Math.max(b, 0) / 1e3, 0)} kB`);
+function netsecEstimate() {
+  const s = netsecState;
+  const f = $('netsec-form');
+  const st = s?.storage;
+  if (!st) return $('netsec-estimate').replaceChildren(el('span', { class: 'small muted', text: s && !s.sqlite ? 'Needs Node.js 22.5 or newer (SQLite).' : '' }));
+  const ev = Number(f.keepEventsDays.value) || 0;
+  const cn = Number(f.keepCountsDays.value) || 0;
+  // with no week of data yet: a guess for a busy home network (some thousand blocked a day)
+  const guess = st.eventsPerDay < 50 && st.events < 500;
+  const perDay = guess ? 3000 : st.eventsPerDay;
+  const countsPerDay = guess ? 600 : st.countsPerDay;
+  const total = perDay * ev * st.perEventB + countsPerDay * cn * st.perCountB;
+  $('netsec-estimate').replaceChildren(
+    el('b', { text: `About ${bytesText(total)} with these choices` }),
+    el('span', { class: 'small', text: `${guess ? 'A guess, about 3,000 events a day until a week has been measured' : `${fmt.n(perDay)} events a day, measured over the last week`}: each event ${ev} days (${bytesText(perDay * ev * st.perEventB)}), the counts ${cn} days (${bytesText(countsPerDay * cn * st.perCountB)}).` }),
+    el('span', { class: 'small muted', text: `Now: ${bytesText(st.bytes)}, ${fmt.n(st.events)} events kept${st.geoBytes ? `, plus the location database ${bytesText(st.geoBytes)}` : ''}.` }));
+}
+async function loadNetsec(st) {
+  try {
+    netsecState = st || await api('GET', '/api/admin/security');
+  } catch (e) {
+    $('netsec-msg').textContent = e.message;
+    return;
+  }
+  const s = netsecState;
+  const f = $('netsec-form');
+  const c = s.settings;
+  if (!st || !f.dataset.loaded) {
+    f.dataset.loaded = '1';
+    f.syslogEnabled.checked = c.syslog.enabled;
+    f.port.value = c.syslog.port;
+    f.allow.value = c.syslog.allow.join(', ');
+    f.apiEnabled.checked = c.api.enabled;
+    f.geo.value = c.geo;
+    f.home.value = c.home || '';
+    f.internal.checked = c.internal === true;
+    f.keepEventsDays.value = c.keepEventsDays;
+    f.keepCountsDays.value = c.keepCountsDays;
+    f.insideAlert.checked = c.insideAlert;
+  }
+  f.hostId.replaceChildren(...(s.consoles.length ? s.consoles.map((x) => el('option', { value: x.id, text: x.name })) : [el('option', { value: '', text: 'No UniFi console added yet' })]));
+  if (c.api.hostId) f.hostId.value = c.api.hostId;
+  const port = Number(f.port.value) || c.syslog.port;
+  $('netsec-syslog-how').replaceChildren(
+    'In UniFi Network: Settings → CyberSecure → Traffic Logging → Activity Logging (Syslog) → SIEM Server, with ',
+    el('b', { text: s.server.addresses.length ? s.server.addresses.join(' or ') : 'this server\'s address' }), ' and port ', el('b', { text: String(port) }),
+    '. Firewall rules are only sent with Syslog Logging switched on in the rule. With Docker on the host\'s network (as in the compose file) nothing more is needed; otherwise publish the port (', el('code', { text: `${port}:${port}/udp` }), ').');
+  const sy = s.syslog;
+  $('netsec-syslog-state').replaceChildren(!c.syslog.enabled ? '' : el('span', null,
+    el('span', { class: `led ${sy.error ? 'critical' : sy.listening ? 'good' : 'off'}` }), ' ',
+    sy.error || (sy.listening ? `Listening on port ${sy.port}${sy.bind && sy.bind !== '0.0.0.0' ? ` at ${sy.bind}` : ''}. ${sy.lastAt ? `Last from ${sy.lastFrom} ${fmt.ago(sy.lastAt)}; ${fmt.n(sy.received)} lines, ${fmt.n(sy.kept)} kept since the start` : 'Nothing received yet'}${sy.refused ? `; ${fmt.n(sy.refused)} refused (not an allowed sender)` : ''}.` : 'Starting…')));
+  const a = s.api;
+  $('netsec-api-state').replaceChildren(!c.api.enabled ? '' : el('span', null, el('span', { class: `led ${a.error ? 'critical' : a.at ? 'good' : 'off'}` }), ' ', a.error ? `Last try ${fmt.ago(a.at)}: ${a.error}` : a.at ? `Read ${fmt.ago(a.at)} (${a.via}); ${fmt.n(a.kept)} new since the start` : 'Not read yet'));
+  const g = s.geo;
+  $('netsec-geo-state').replaceChildren(c.geo === 'off' ? 'UniFi still names the country for many events.' : el('span', null,
+    el('span', { class: `led ${g.error && !g.kind ? 'critical' : g.kind ? 'good' : 'off'}` }), ' ',
+    g.busy ? 'Downloading…' : g.kind ? `DB-IP Lite ${g.kind}, ${g.built ? `built ${fmt.time(g.built).split(',')[0]}` : ''} · from ${g.from || 'here'}${g.mirror ? ' (a mirror: may be some months old)' : ''}. ` : 'Not downloaded yet. ',
+    g.error ? el('span', { class: 'warning-text', text: `${g.error}. ` }) : null,
+    el('button', { type: 'button', class: 'small', text: 'Download again', onclick: async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Downloading…';
+      try { await loadNetsec(await api('POST', '/api/admin/security/geo', {})); } catch (err) { $('netsec-msg').textContent = err.message; }
+    } }),
+    el('div', { class: 'small muted', text: 'IP geolocation by DB-IP (dbip.com, CC BY 4.0), updated monthly.' })));
+  const h = s.home;
+  $('netsec-home').textContent = !h ? 'Not known yet: it needs the public IP from a UniFi console and the location database, or set it here.'
+    : `On the map at ${h.lat !== null && h.lat !== undefined ? `${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}${h.cc ? ` (${h.cc})` : ''}` : h.cc}${h.from === 'ip' ? ', from your public IP' : ''}.`;
+  netsecEstimate();
+}
+$('netsec-form').addEventListener('input', (e) => ['keepEventsDays', 'keepCountsDays'].includes(e.target.name) && netsecEstimate());
+$('netsec-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  $('netsec-msg').textContent = '';
+  try {
+    const r = await api('PUT', '/api/admin/security', {
+      syslog: { enabled: f.syslogEnabled.checked, port: Number(f.port.value), allow: f.allow.value },
+      api: { enabled: f.apiEnabled.checked, hostId: f.hostId.value || null },
+      geo: f.geo.value, home: f.home.value, internal: f.internal.checked, keepEventsDays: Number(f.keepEventsDays.value), keepCountsDays: Number(f.keepCountsDays.value), insideAlert: f.insideAlert.checked,
+    });
+    await loadNetsec(r);
+    $('netsec-msg').textContent = 'Saved';
+    setTimeout(() => loadNetsec(), 1500); // the listener and the download have started by then
+  } catch (err) {
+    $('netsec-msg').textContent = err.message;
+  }
+});
+$('netsec-clear').addEventListener('click', async () => {
+  if (!confirm('Delete every kept security event and count? The map starts empty.')) return;
+  await loadNetsec(await api('POST', '/api/admin/security/clear', {}));
+  $('netsec-msg').textContent = 'Deleted';
+});
+
 $('climate-unit').addEventListener('change', async (ev) => loadClimate(await api('PUT', '/api/admin/climate/settings', { unit: ev.target.value })));
 
 // --- Claude: reporters, the status page and the Admin API key ---
@@ -3695,8 +3793,8 @@ const TABS = ['devices', 'services', 'alerts', 'schedules', 'dashboard', 'look',
 const OLD_TABS = { hosts: 'devices', rack: 'devices', appearance: 'look', backup: 'backups', account: 'security', checkins: 'schedules', maintenance: 'schedules', sessions: 'security', server: 'system' };
 
 // links straight to a section: the tab it is on, then scrolled to
-const SECTIONS = { 'vm-settings': 'dashboard', climate: 'devices', claude: 'dashboard', access: 'system', metrics: 'system', passkeys: 'security' };
-const SECTION_CARDS = { 'vm-settings': 'vm-settings', climate: 'climate-card', claude: 'claude-card', access: 'access-card', metrics: 'metrics-card', passkeys: 'passkeys-card' };
+const SECTIONS = { 'vm-settings': 'dashboard', climate: 'devices', 'network-security': 'devices', claude: 'dashboard', access: 'system', metrics: 'system', passkeys: 'security' };
+const SECTION_CARDS = { 'vm-settings': 'vm-settings', climate: 'climate-card', 'network-security': 'netsec-card', claude: 'claude-card', access: 'access-card', metrics: 'metrics-card', passkeys: 'passkeys-card' };
 
 function showTab(name, focus) {
   const section = SECTIONS[name] ? name : null;
@@ -3718,6 +3816,7 @@ function showTab(name, focus) {
   if (name === 'devices') {
     loadAgents();
     loadClimate();
+    loadNetsec();
   }
   if (name === 'services') loadServices();
   if (name === 'system') {

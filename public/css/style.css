@@ -2620,3 +2620,64 @@ div.claude-tile { cursor: default; }
 .wall .w.drag-ghost { position: fixed; z-index: 50; pointer-events: none; opacity: 0.85; }
 .wall.editing .w > .lbl { visibility: hidden; } /* the panel's bar stands in its place */
 .wall-chart { overflow: hidden; } /* "Collecting history…" doesn't run over the numbers in a small panel */
+
+/* --- Network security: the world map on Home, the wall and the Security page --- */
+.callout.neutral { border-color: var(--border); background: var(--surface-2); }
+.callout.neutral > span { display: block; }
+.callout b:has(> .icon) { display: flex; align-items: center; gap: 6px; }
+.callout b > .icon { flex: none; width: 1em; height: 1em; }
+.ns-map { position: relative; width: 100%; min-height: 80px; }
+.ns-map .ns-svg { display: block; width: 100%; height: auto; }
+.ns-land { fill: color-mix(in srgb, var(--surface-3) 80%, var(--text) 6%); stroke: var(--surface); stroke-width: 0.5; transition: opacity 0.15s; }
+.ns-land.hit { cursor: pointer; }
+.ns-land.hit:hover { stroke: var(--text); stroke-width: 0.8; }
+.ns-city { fill: color-mix(in srgb, var(--warning) 80%, transparent); stroke: var(--surface); stroke-width: 0.6; }
+.ns-map .tooltip { position: absolute; pointer-events: none; white-space: nowrap; }
+.ns-map-wait { padding: 24px 0; text-align: center; }
+.ns-card { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.2fr); gap: 20px; align-items: center; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--glass); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow); color: var(--text); text-decoration: none; }
+.ns-card:hover { border-color: var(--border-strong); }
+.ns-facts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ns-big { display: flex; align-items: baseline; gap: 8px; }
+.ns-big .num { font-size: 34px; font-weight: 650; letter-spacing: -0.03em; }
+.ns-big small { color: var(--muted); }
+.ns-split { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
+.ns-top { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.ns-top li { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ns-cc { font-family: var(--mono); font-size: 0.85em; color: var(--muted); }
+.ns-cname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ns-inside { font-size: 13px; }
+@media (max-width: 720px) { .ns-card { grid-template-columns: 1fr; } }
+.ns-wall { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: clamp(10px, 1.5vw, 24px); align-items: center; }
+.ns-wall .ns-map { height: 100%; min-height: 0; }
+.ns-wall .ns-svg { height: 100%; }
+.ns-wall-inside { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-sm); background: var(--critical-wash); color: var(--critical-ink); font-size: calc(clamp(12px, 1.5vh, 17px) * var(--wall-scale, 1)); line-height: 1.3; }
+.ns-wall-inside .icon { flex: none; width: 1.1em; height: 1.1em; margin-top: 0.1em; }
+.ns-wall-inside span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ns-wall-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ns-wall .ns-top { font-size: calc(clamp(12px, 1.6vh, 18px) * var(--wall-scale, 1)); }
+.sec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.sec-main > #sec-body { display: flex; flex-direction: column; gap: 16px; }
+.sec-main > #sec-body[hidden] { display: none; }
+.sec-table td { font-size: 13px; vertical-align: top; }
+.sec-table tr.critical td { background: var(--critical-wash); }
+#sec-countries .meter-row.flash { background: var(--accent-wash); border-radius: var(--r-sm); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sec-main .energy-tiles { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+
+/* the lines on the map: from where it came to where you are; a bright dash runs along each */
+.ns-flows { pointer-events: none; }
+.ns-flow { fill: none; stroke-linecap: round; }
+.ns-flow.base { stroke: color-mix(in srgb, var(--warning) 45%, transparent); }
+.ns-flow.out.base { stroke: color-mix(in srgb, var(--critical) 55%, transparent); }
+.ns-flow.dash { stroke: color-mix(in srgb, var(--warning) 60%, #ffffff); stroke-dasharray: 0.12 1.12; stroke-dashoffset: 1.36; animation: ns-fly 2.6s linear infinite; filter: drop-shadow(0 0 2px var(--warning)); }
+.ns-flow.out.dash { stroke: color-mix(in srgb, var(--critical) 70%, #ffffff); filter: drop-shadow(0 0 2px var(--critical)); }
+.ns-end { fill: var(--warning); }
+.ns-end.out { fill: var(--critical); }
+.ns-home { fill: var(--accent); stroke: var(--surface); stroke-width: 1; }
+.ns-home-pulse { fill: none; stroke: var(--accent); stroke-width: 1.2; transform-box: fill-box; transform-origin: center; animation: ns-pulse 2.4s ease-out infinite; }
+@keyframes ns-fly { from { stroke-dashoffset: 1.36; } to { stroke-dashoffset: 0; } }
+@keyframes ns-pulse { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ns-flow.dash, .ns-home-pulse { animation: none; }
+  .ns-flow.dash { stroke-dasharray: none; opacity: 0.5; }
+}

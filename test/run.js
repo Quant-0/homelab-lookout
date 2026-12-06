@@ -160,6 +160,7 @@ async function main() {
     { file: 'test/power-intl.test.js', fresh: true, env: { ENTSOE_API_URL: 'http://127.0.0.1:18090/entsoe', ECB_RATES_URL: 'http://127.0.0.1:18090/ecb', TIBBER_API_URL: 'http://127.0.0.1:18090/tibber', OCTOPUS_API_URL: 'http://127.0.0.1:18090/octopus' } },
     { file: 'test/wall.test.js', fresh: true },
     { file: 'test/climate.test.js', fresh: true, env: { OFFLINE_GRACE_S: '0' } },
+    { file: 'test/netsec.test.js', fresh: true, env: { GEO_DBIP_BASE: 'http://127.0.0.1:18497/dbip', GEO_NPM_REGISTRY: 'http://127.0.0.1:18497/npm' } },
     { file: 'test/claude.test.js', fresh: true, env: { CLAUDE_STATUS_URL: 'http://127.0.0.1:18090/claudestatus', CLAUDE_STATUS_S: '1', ANTHROPIC_API_URL: 'http://127.0.0.1:18090/anthropic' }, skip: !which('python3') && 'python3 not found' },
     { file: 'test/incidents.test.js', fresh: true, env: { OFFLINE_GRACE_S: '0', REMIND_HOUR_MS: '2000' } },
     { file: 'test/sessions.test.js', fresh: true, env: { STEP_UP_S: '2' } },
@@ -193,7 +194,7 @@ async function main() {
     }
     const seeds = { 'history.ui.js': require('./history.test.js').seed, 'docs-nav.ui.js': require('./ui/docs-nav.ui.js').seed, 'energy.ui.js': require('./energy.test.js').seed };
     for (const f of fs.readdirSync(path.join(__dirname, 'ui')).filter((x) => x.endsWith('.ui.js')))
-      suites.push({ file: `test/ui/${f}`, fresh: true, seed: seeds[f], env: { 'sessions.ui.js': { STEP_UP_S: '3' }, 'incidents.ui.js': { OFFLINE_GRACE_S: '0' }, 'passkeys.ui.js': { STEP_UP_S: '3' }, 'claude.ui.js': { CLAUDE_STATUS_URL: 'http://127.0.0.1:18090/claudestatus', CLAUDE_STATUS_S: '2' }, 'lookout-updates.ui.js': { LOOKOUT_GITHUB_API: 'https://127.0.0.1:18443/gh', PUBLIC_FETCH_ALLOW_LOCAL: '1', PUBLIC_FETCH_ONLY: '127.0.0.1', PUBLIC_FETCH_CA: path.join(tmp, 'cert.pem'), UPDATE_CHECK_GAP_S: '1', LOOKOUT_VERSION_FILE: path.join(tmp, 'VERSION-lookout-ui') } }[f], noAdmin: f === 'setup.ui.js', skip: !playwright && 'Playwright not installed' });
+      suites.push({ file: `test/ui/${f}`, fresh: true, seed: seeds[f], env: { 'sessions.ui.js': { STEP_UP_S: '3' }, 'incidents.ui.js': { OFFLINE_GRACE_S: '0' }, 'passkeys.ui.js': { STEP_UP_S: '3' }, 'netsec.ui.js': { GEO_DBIP_BASE: 'http://127.0.0.1:9/dbip', GEO_NPM_REGISTRY: 'http://127.0.0.1:9/npm' }, 'claude.ui.js': { CLAUDE_STATUS_URL: 'http://127.0.0.1:18090/claudestatus', CLAUDE_STATUS_S: '2' }, 'lookout-updates.ui.js': { LOOKOUT_GITHUB_API: 'https://127.0.0.1:18443/gh', PUBLIC_FETCH_ALLOW_LOCAL: '1', PUBLIC_FETCH_ONLY: '127.0.0.1', PUBLIC_FETCH_CA: path.join(tmp, 'cert.pem'), UPDATE_CHECK_GAP_S: '1', LOOKOUT_VERSION_FILE: path.join(tmp, 'VERSION-lookout-ui') } }[f], noAdmin: f === 'setup.ui.js', skip: !playwright && 'Playwright not installed' });
   }
 
   let passed = 0;

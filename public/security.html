@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Security · Homelab Lookout</title>
+  <link rel="icon" href="/logo">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/appearance.css">
+  <script src="/static/js/look.js"></script>
+</head>
+<body class="app">
+  <div class="app-bg" aria-hidden="true"></div>
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="app-main">
+    <header class="topbar">
+      <h1 class="page-title">Network security</h1>
+      <span class="spacer"></span>
+      <div class="page-actions" id="nav"></div>
+    </header>
+    <main class="energy-main sec-main">
+      <p class="banner hidden" id="global-error" role="alert"></p>
+      <div class="sec-head">
+        <div class="range-tabs" role="group" aria-label="Time span" id="sec-range">
+          <button type="button" data-range="24h" aria-pressed="true">24 hours</button>
+          <button type="button" data-range="7d" aria-pressed="false">7 days</button>
+          <button type="button" data-range="30d" aria-pressed="false">30 days</button>
+          <button type="button" data-range="1y" aria-pressed="false">Year</button>
+        </div>
+        <span class="small muted" id="sec-kept"></span>
+      </div>
+      <div id="sec-off" hidden></div>
+      <div id="sec-body">
+        <div id="sec-inside"></div>
+        <div class="tiles energy-tiles" id="sec-tiles"></div>
+        <section class="card"><div class="card-type">Where it came from, or was going to</div><div id="sec-map"></div><p class="small muted" id="sec-credit"></p></section>
+        <div class="sec-grid">
+          <section class="card"><div class="card-type">Countries</div><div id="sec-countries"></div></section>
+          <section class="card"><div class="card-type">Signatures and rules</div><div id="sec-sigs"></div></section>
+          <section class="card"><div class="card-type">Ports</div><div id="sec-ports"></div></section>
+        </div>
+        <section class="card"><div class="card-type">The latest</div><div id="sec-recent"></div></section>
+      </div>
+    </main>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/netsec.js"></script>
+  <script src="/static/js/security.js"></script>
+</body>
+</html>

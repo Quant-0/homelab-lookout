@@ -26,6 +26,7 @@ It is one Node.js file and a folder of static pages, with **no npm dependencies*
 - **Wall display** for a tablet or TV
 - **Claude usage**: Claude Code tokens, plan limits and API cost, and Claude's status
 - **Climate**: temperature, humidity and thermostats by room
+- **Network security**: what the UniFi gateway blocks, and from where, on a world map
 
 </td>
 <td width="50%" valign="top">
@@ -59,7 +60,7 @@ It is one Node.js file and a folder of static pages, with **no npm dependencies*
 | **Servers** | Redfish: Dell iDRAC, HPE iLO, Lenovo XClarity, Supermicro (power, PSUs, fans, temperatures, drives) |
 | **Virtualisation** | Proxmox VE (nodes, VMs, containers, storage, ZFS, SMART, backups), Docker (socket proxy), Portainer |
 | **Storage** | TrueNAS 25.04+, Synology DSM, QNAP and others over SNMPv3 |
-| **Network** | UniFi (and Protect cameras), TP-Link Omada, any SNMPv3 switch or router |
+| **Network** | UniFi (and Protect cameras, and what the gateway blocks: IPS and firewall over syslog or the API), TP-Link Omada, any SNMPv3 switch or router |
 | **Power** | UPSes over NUT or SNMP, Shelly and Tasmota plugs, Home Assistant power sensors; electricity prices for Norway (spot or Norgespris, plus grid tariff) and elsewhere (fixed or by time of day, ENTSO-E spot prices across Europe, Tibber, Octopus Agile, or a Home Assistant sensor; any currency) |
 | **Inside machines** | The **Lookout agent**: a small shell script for any Linux machine (memory as Linux counts it, filesystems, systemd services, pending updates) |
 | **Climate** | Philips Hue Bridge (motion sensors' temperature), Home Assistant (sensors and thermostats), Shelly H&T, Zigbee2MQTT over MQTT |

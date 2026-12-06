@@ -332,6 +332,7 @@ const HD = (() => {
     { key: 'vms', label: 'VMs', href: '/vms', icon: 'monitor', vms: true },
     { key: 'energy', label: 'Energy', href: '/energy', icon: 'zap' },
     { key: 'report', label: 'Report', href: '/report', icon: 'chart-column', signed: true },
+    { key: 'security', label: 'Security', href: '/security', icon: 'shield-check', signed: true },
     { key: 'docs', label: 'Docs', href: '/docs', icon: 'book-open', signed: true },
     { key: 'updates', label: 'Updates', href: '/updates', icon: 'circle-arrow-up', signed: true },
     { key: 'log', label: 'Log', href: '/log', icon: 'list', admin: true },
@@ -368,7 +369,7 @@ const HD = (() => {
     }
     if (bar) {
       const tabs = items.filter((n) => ['overview', 'rack', 'services', 'energy'].includes(n.key));
-      const more = el('button', { type: 'button', class: `tab${['vms', 'docs', 'updates', 'log', 'admin', 'report'].includes(st.active) ? ' active' : ''}`, 'aria-haspopup': 'dialog', onclick: openMore },
+      const more = el('button', { type: 'button', class: `tab${['vms', 'docs', 'updates', 'log', 'admin', 'report', 'security'].includes(st.active) ? ' active' : ''}`, 'aria-haspopup': 'dialog', onclick: openMore },
         icon('ellipsis'), el('span', { class: 'label', text: 'More' }), st.updates && signed ? el('span', { class: 'nav-badge num', text: String(st.updates) }) : null);
       bar.replaceChildren(...tabs.map((n) => navLink(n, 'tab')), more);
     }
@@ -478,6 +479,7 @@ const HD = (() => {
       signed ? row('book-open', 'Docs', { href: '/docs' }) : null,
       signed ? row('circle-arrow-up', st.updates ? `Updates · ${st.updates} available` : 'Updates', { href: '/updates' }) : null,
       signed ? row('chart-column', 'Monthly report', { href: '/report' }) : null,
+      signed ? row('shield-check', 'Network security', { href: '/security' }) : null,
       st.admin ? row('list', 'Log', { href: '/log' }) : null,
       row('tv', 'Wall display', { href: '/wall' }),
       row('palette', 'Look on this device', { onclick: () => { close(); openLook(null); } }),
@@ -890,6 +892,7 @@ const HD = (() => {
     for (const d of dash?.devices || []) items.push({ kind: 'Device', title: d.name, sub: 'Device', href: `/#device-${d.id}`, words: d.kind });
     if (dash) items.push({ kind: 'Page', title: 'Energy report', sub: 'Power & cost per month and year', href: '/energy', words: 'kwh cost csv excel export power' });
     if (dash?.rack?.enabled) items.push({ kind: 'Page', title: 'Rack', sub: 'The rack, drawn to scale', href: '/#rack', words: 'front schematic units' });
+    if (dash?.security && docs) items.push({ kind: 'Page', title: 'Network security', sub: 'What the gateway blocked, on a world map', href: '/security', words: 'firewall ips ids threats blocked map countries unifi syslog' });
     if (dash) items.push({ kind: 'Page', title: 'Wall display', sub: 'One screen for a tablet or TV', href: '/wall', words: 'kiosk tv tablet fullscreen' });
     items.push({ kind: 'Page', title: 'User guide', sub: 'How to use Homelab Lookout (PDF)', href: '/guide.pdf', words: 'help manual instructions documentation how pdf' });
     if (docs) {

@@ -212,6 +212,17 @@ const server = https.createServer(opts, (req, res) => {
   }
   if (u.startsWith('/proxy/network/')) {
     if (!/TOKEN=mocktoken-SECRETJWT/.test(req.headers.cookie || '')) { res.writeHead(401); return res.end(R({ meta: { rc: 'error', msg: 'api.err.LoginRequired' } })); }
+    // security events: the old IPS list is gone on Network 10; the v2 system log has them (a POST,
+    // with the session's CSRF token)
+    if (u === '/proxy/network/api/s/default/stat/ips/event') { res.writeHead(404); return res.end(R({ meta: { rc: 'error', msg: 'api.err.NotFound' } })); }
+    if (u === '/proxy/network/v2/api/site/default/system-log/all') {
+      if (req.method !== 'POST' || req.headers['x-csrf-token'] !== 'csrf123') { res.writeHead(403); return res.end('{}'); }
+      return res.end(R({ data: [{ id: 'log-1', key: 'THREAT_BLOCKED', category: 'SECURITY', subcategory: 'SECURITY_INTRUSION_PREVENTION', severity: 'HIGH', timestamp: Date.now() - 60000,
+        title: 'Threat blocked', message: 'An attempt from 81.5.5.5 was blocked', parameters: { SRC_IP: { id: '81.5.5.5' }, DST_IP: { id: '192.168.1.10' }, SIGNATURE: { name: 'ET SCAN Suspicious inbound to MSSQL port 1433' } } },
+        // a firewall block between two of your own networks (IoT VLAN to LAN)
+        { id: 'log-2', key: 'FIREWALL_BLOCKED', category: 'SECURITY', subcategory: 'SECURITY_FIREWALL', severity: 'LOW', timestamp: Date.now() - 50000, title: 'Blocked by firewall',
+          message: 'Traffic from 192.168.10.5 to 192.168.1.10 was blocked', parameters: { SRC_IP: { id: '192.168.10.5' }, DST_IP: { id: '192.168.1.10' }, RULE: { name: 'Block IoT to LAN' } } }], totalCount: 2 }));
+    }
     if (u === '/proxy/network/api/self/sites') return res.end(R({ meta: { rc: 'ok' }, data: [{ name: 'default', desc: 'Default' }] }));
     if (u === '/proxy/network/api/s/default/rest/networkconf') return res.end(R({ meta: { rc: 'ok' }, data: [
       { name: 'Internet 1', purpose: 'wan', x_pppoe_password: 'PPPOE-SECRET-PW', wan_type: 'pppoe' },

@@ -87,7 +87,7 @@ async function run() {
   ok(lines[0] === 'Date,kWh,Cost (kr),Average price (øre/kWh),kWh without price' && lines[1] === '2026-09-01,6.000,6.00,100.0,0.000', 'standard CSV: commas and decimal points');
   r = await req('GET', '/api/energy/export?period=2026&by=month&format=std');
   lines = r.text.split('\r\n');
-  ok(lines[0].startsWith('Month,') && lines.includes('2026-09,180.000,180.00,100.0,0.000') && !lines.some((l) => l.startsWith('2026-12')), 'per month for a year, without months still to come');
+  ok(lines[0].startsWith('Month,') && lines.includes('2026-09,180.000,180.00,100.0,0.000') && !lines.some((l) => /^\d{4}-\d\d,/.test(l) && l.slice(0, 7) > new Date().toISOString().slice(0, 7)), 'per month for a year, without months still to come');
   r = await req('GET', '/api/energy/export?period=2026-09&by=month&format=std');
   ok(r.status === 400 && /needs a year/.test(r.json.error), 'per month needs a year');
 

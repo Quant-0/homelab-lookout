@@ -1216,6 +1216,20 @@ function renderClimate(d) {
   $('climate').replaceChildren(Climate.card(d.climate, openClimate));
 }
 
+// Network security: what the gateway blocked in 24 hours, on a small world map (netsec.js)
+let securityKey = null;
+function renderSecurity(d) {
+  const sec = $('security-sec');
+  sec.hidden = !d.security;
+  if (!d.security) return;
+  // the map is drawn again only when something changed
+  const key = JSON.stringify([d.security.total, d.security.countries, d.security.cities?.length, d.security.inside]);
+  if (key === securityKey && $('security').firstChild) return;
+  securityKey = key;
+  $('security-count').textContent = d.security.total ? fmt.n(d.security.total) : '';
+  $('security').replaceChildren(NetSec.card(d.security));
+}
+
 function openClimate(key) {
   if (!lastData?.climate) return;
   const draw = () => Climate.detail(lastData.climate, key, lastData.devices, lastData.loggedIn);
@@ -1826,6 +1840,7 @@ function render(d) {
   $('hero').replaceChildren(...[powerTile(d.power), internetTile(d)].filter(Boolean));
   renderClaude(d);
   renderClimate(d);
+  renderSecurity(d);
   renderDevices();
   renderServicesSec(servicesData, d.homeServices);
   renderVms(d);
