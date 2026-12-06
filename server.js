@@ -14273,6 +14273,13 @@ function geoOpen(kind) {
   const m = geoDbs.files[0]?.db.meta;
   geoDbs.meta = m ? { built: m.build_epoch ? m.build_epoch * 1000 : null, type: m.database_type || null } : null;
   geoCache.clear();
+  if (geoDbs.files.length) {
+    try {
+      relocateSecurity();
+    } catch (e) {
+      log('Network security: could not place the events kept on the map:', e.message);
+    }
+  }
 }
 async function geoDownload(kind) {
   if (geoDbs.busy) return;
@@ -14575,6 +14582,38 @@ function securityRecord(e, via) {
   return true;
 }
 const insideThreat = (e) => e.kind === 'ips' && (e.dir === 'out' || (e.src && isPrivateIp(e.src) && e.dst && !isPrivateIp(e.dst)));
+
+// Events kept before the location database was there (the first read takes the last day at once,
+// while it is still downloading), or before cities were chosen: placed now, in the counts too
+function relocateSecurity() {
+  if (!secDb || !geoDbs.files.length) return;
+  const city = config.security.geo === 'city';
+  const rows = secDb.prepare(`SELECT id, t, kind, remote, cc, city FROM events WHERE remote IS NOT NULL AND (cc IS NULL${city ? ' OR city IS NULL' : ''}) LIMIT 20000`).all();
+  const setEv = secDb.prepare('UPDATE events SET cc = ?, city = ?, lat = ?, lon = ? WHERE id = ?');
+  const less = secDb.prepare('UPDATE hourly SET n = n - 1 WHERE hour = ? AND kind = ? AND cc = ? AND city = ?');
+  let moved = 0;
+  secDb.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const g = geoLookup(r.remote);
+      const cc = r.cc || g?.cc || null;
+      const c = city && g?.city && (!r.cc || g.cc === r.cc) ? g.city : r.city || null;
+      if (cc === r.cc && c === r.city) continue;
+      const lat = c ? g.lat : null;
+      const lon = c ? g.lon : null;
+      setEv.run(cc, c, lat, lon, r.id);
+      const hour = Math.floor(r.t / 3600e3) * 3600e3;
+      less.run(hour, r.kind, r.cc || '', r.city || '');
+      secSql.count.run(hour, r.kind, cc || '', c || '', lat, lon);
+      moved++;
+    }
+    secDb.exec('DELETE FROM hourly WHERE n <= 0; COMMIT');
+  } catch (e) {
+    secDb.exec('ROLLBACK');
+    throw e;
+  }
+  if (moved) log(`Network security: ${moved} events kept before were placed on the map`);
+}
 
 // With blocks between your own networks left out: the ones kept before go, from the counts too
 function dropInternal() {

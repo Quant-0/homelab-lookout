@@ -157,6 +157,20 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   ok(s3 && s3.flows.some((f) => f.city === 'Dallas' && f.lat > 32), 'with cities, the lines start at the city');
   ok(s3 && s3.cities.some((c) => c.city === 'Dallas' && Math.abs(c.lat - 32.78) < 0.01) && s3.cities.some((c) => c.city === 'Berlin'), `a dot per city, IPv4 and IPv6 (${JSON.stringify(s3?.cities)})`);
 
+  // kept while there was no location database (the first read takes the last day at once, while it
+  // is still downloading): placed on the map once it is there
+  const setSec = (b) => req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: false }, keepEventsDays: 7, keepCountsDays: 365, insideAlert: true, ...b });
+  await setSec({ geo: 'off' });
+  await sleep(300);
+  const ru0 = (await req('GET', '/api/security')).json.summary.countries.find((c) => c.cc === 'RU').n;
+  await sendUdp(cef({ src: '81.44.44.44', dst: '192.168.1.10', dpt: 8443, proto: 'TCP', act: 'blocked', UNIFIdirection: 'incoming', UNIFIpolicyType: 'IDS/IPS', UNIFIipsSignature: 'ET late', UNIFIutcTime: iso(400) }));
+  const un = await until(async () => { const x = (await req('GET', '/api/security')).json.summary; return x.recent.some((e) => e.sig === 'ET late') && x; });
+  ok(un && un.unknown >= 1 && un.recent.find((e) => e.sig === 'ET late').cc === null, 'without the database: from an unknown place');
+  await setSec({ geo: 'city' });
+  const placed = (await req('GET', '/api/security')).json.summary;
+  const late = placed.recent.find((e) => e.sig === 'ET late');
+  ok(late?.cc === 'RU' && late.city === 'Moscow' && placed.countries.find((c) => c.cc === 'RU').n === ru0 + 1 && placed.unknown === un.unknown - 1, `with it again: placed, in the counts too (${JSON.stringify(late)}, unknown ${un.unknown} → ${placed.unknown})`);
+
   // only allowed senders
   r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '10.0.0.1, 10.1.0.0/16' }, api: { enabled: false }, geo: 'city', keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
   ok(r.status === 200 && r.json.settings.syslog.allow.length === 2, 'senders limited to the gateway');
@@ -166,7 +180,7 @@ const cef = (o) => `<14>Dec  6 10:16:13 UDM-Pro CEF:0|Ubiquiti|UniFi Network|10.
   await sendUdp(cef({ src: '81.7.7.7', dst: '192.168.1.10', dpt: 25, act: 'blocked', UNIFIdirection: 'incoming', UNIFIpolicyType: 'IDS/IPS', UNIFIipsSignature: 'ET spoofed', UNIFIutcTime: iso(500) }));
   await sleep(400);
   const a3 = (await req('GET', '/api/admin/security')).json;
-  ok(a3.syslog.refused >= 1 && (await req('GET', '/api/security')).json.summary.total === 7, 'a line from anyone else is refused');
+  ok(a3.syslog.refused >= 1 && (await req('GET', '/api/security')).json.summary.total === 8, 'a line from anyone else is refused');
 
   // blocks between your own networks, when asked for, and tidied away again when not
   r = await req('PUT', '/api/admin/security', { syslog: { enabled: true, port: SYSLOG, allow: '' }, api: { enabled: false }, geo: 'city', internal: true, keepEventsDays: 7, keepCountsDays: 365, insideAlert: true });
